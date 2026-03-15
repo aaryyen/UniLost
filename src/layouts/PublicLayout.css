@@ -1,0 +1,10 @@
+.public-layout {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.public-layout__main {
+  flex: 1;
+  padding-top: 68px; /* navbar height */
+}
