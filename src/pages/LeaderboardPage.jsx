@@ -91,7 +91,7 @@ export default function LeaderboardPage() {
           <span className="contributors-empty__icon"><Trophy size={18} /></span>
           <strong>Loading contributors</strong>
         </motion.div>
-      ) : !category?.rows?.length ? (
+      ) : !((category?.rows || []).length) ? (
         <motion.div className="contributors-empty" variants={itemVariants}>
           <span className="contributors-empty__icon"><Inbox size={18} /></span>
           <strong>No contributor activity yet</strong>

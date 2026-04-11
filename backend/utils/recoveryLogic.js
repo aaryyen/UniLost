@@ -8,6 +8,51 @@ function normalizeText(value = '') {
     .trim();
 }
 
+function normalizeEmbedding(value) {
+  if (!Array.isArray(value) || value.length === 0) {
+    return [];
+  }
+
+  const normalized = value.map((v) => (typeof v === 'number' ? v : Number(v)));
+  if (!normalized.every((v) => Number.isFinite(v))) {
+    return [];
+  }
+  return normalized;
+}
+
+function cosineSimilarity(vecA, vecB) {
+  if (!Array.isArray(vecA) || !Array.isArray(vecB) || vecA.length === 0 || vecB.length === 0) {
+    return null;
+  }
+
+  if (vecA.length !== vecB.length) {
+    return null;
+  }
+
+  let dot = 0;
+  let magA = 0;
+  let magB = 0;
+
+  for (let i = 0; i < vecA.length; i += 1) {
+    const a = vecA[i];
+    const b = vecB[i];
+
+    if (!Number.isFinite(a) || !Number.isFinite(b)) {
+      return null;
+    }
+
+    dot += a * b;
+    magA += a * a;
+    magB += b * b;
+  }
+
+  if (magA === 0 || magB === 0) {
+    return null;
+  }
+
+  return dot / (Math.sqrt(magA) * Math.sqrt(magB));
+}
+
 function tokenSet(value) {
   return new Set(
     normalizeText(value)
@@ -42,6 +87,16 @@ function daysBetween(left, right) {
 }
 
 export function getMatchScore(report, candidate) {
+  const reportEmbedding = normalizeEmbedding(report?.ai_embedding);
+  const candidateEmbedding = normalizeEmbedding(candidate?.ai_embedding);
+  const embeddingCosine = cosineSimilarity(reportEmbedding, candidateEmbedding);
+
+  if (typeof embeddingCosine === 'number') {
+    // Cosine similarity is typically [-1, 1]. For matching we clamp negatives to 0
+    // and expose a 0-100 score expected by the frontend.
+    return Math.round(Math.max(0, embeddingCosine) * 100);
+  }
+
   const titleScore = overlapScore(report?.title, candidate?.title);
   const descriptionScore = overlapScore(report?.description, candidate?.description);
   const locationScore = overlapScore(report?.location, candidate?.location);

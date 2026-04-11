@@ -85,9 +85,9 @@ export default function DashboardPage() {
   );
 
   const stats = [
-    { label: 'Reports', value: items.length, icon: FileText },
+    { label: 'Reports', value: (items || []).length, icon: FileText },
     { label: 'Matches', value: matchedCount, icon: Search },
-    { label: 'Claims', value: claims.length, icon: ShieldCheck },
+    { label: 'Claims', value: (claims || []).length, icon: ShieldCheck },
   ];
 
   const topReport = claimOverview.matchedReports[0] || null;
@@ -200,7 +200,7 @@ export default function DashboardPage() {
               <span className="dashboard-empty__icon"><Inbox size={18} /></span>
               <strong>Loading activity</strong>
             </div>
-          ) : recentActivity.length === 0 ? (
+          ) : (recentActivity || []).length === 0 ? (
             <div className="dashboard-empty">
               <span className="dashboard-empty__icon"><Inbox size={18} /></span>
               <strong>No activity yet</strong>

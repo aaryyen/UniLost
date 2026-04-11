@@ -54,7 +54,7 @@ function tokenSet(value) {
   return new Set(
     normalizeText(value)
       .split(' ')
-      .filter((token) => token.length > 2),
+      .filter((token) => (token?.length || 0) > 2),
   );
 }
 
@@ -66,7 +66,7 @@ function overlapScore(left, right) {
     return 0;
   }
 
-  const shared = [...leftTokens].filter((token) => rightTokens.has(token)).length;
+  const shared = ([...leftTokens].filter((token) => rightTokens.has(token)) || []).length;
   return shared / Math.max(leftTokens.size, rightTokens.size);
 }
 
@@ -174,16 +174,16 @@ export function buildUserStats({ items = [], claims = [], userId }) {
     return !claimUserId || String(claimUserId) === String(userId);
   });
 
-  const lostReports = scopedItems.filter((item) => item.type === 'lost').length;
-  const foundReports = scopedItems.filter((item) => item.type === 'found').length;
-  const itemsReturned = scopedItems.filter((item) => item.type === 'found' && ['claimed', 'returned'].includes(item.status)).length;
-  const claimsCompleted = scopedClaims.filter((claim) => claim.status === 'approved').length;
+  const lostReports = ((scopedItems || []).filter((item) => item.type === 'lost') || []).length;
+  const foundReports = ((scopedItems || []).filter((item) => item.type === 'found') || []).length;
+  const itemsReturned = ((scopedItems || []).filter((item) => item.type === 'found' && ['claimed', 'returned'].includes(item.status)) || []).length;
+  const claimsCompleted = ((scopedClaims || []).filter((claim) => claim.status === 'approved') || []).length;
 
   return {
-    reportsSubmitted: scopedItems.length,
+    reportsSubmitted: (scopedItems || []).length,
     lostReports,
     foundReports,
-    claimsSubmitted: scopedClaims.length,
+    claimsSubmitted: (scopedClaims || []).length,
     claimsCompleted,
     itemsReturned,
     campusCredits: (foundReports * 15) + (claimsCompleted * 25),
@@ -226,11 +226,14 @@ export function selectClaimContext({
   selectedMatchId = null,
   selectedItemId = null,
 }) {
+  const safeLostReports = Array.isArray(lostReports) ? lostReports : [];
+  const safeMatchedReports = Array.isArray(matchedReports) ? matchedReports : [];
+
   const selectedReport = (
-    matchedReports.find((report) => report.id === selectedReportId)
-    || lostReports.find((report) => report.id === selectedReportId)
-    || matchedReports[0]
-    || lostReports[0]
+    safeMatchedReports.find((report) => report.id === selectedReportId)
+    || safeLostReports.find((report) => report.id === selectedReportId)
+    || safeMatchedReports[0]
+    || safeLostReports[0]
     || null
   );
 
@@ -244,12 +247,12 @@ export function selectClaimContext({
   }
 
   return {
-    lostReports,
-    matchedReports,
+    lostReports: safeLostReports,
+    matchedReports: safeMatchedReports,
     selectedReport,
     selectedMatch,
-    hasLostReport: lostReports.length > 0,
-    unlocked: matchedReports.length > 0,
+    hasLostReport: (safeLostReports || []).length > 0,
+    unlocked: (safeMatchedReports || []).length > 0,
   };
 }
 
@@ -376,7 +379,7 @@ export function getInitials(name = '') {
     .filter(Boolean)
     .slice(0, 2);
 
-  if (parts.length === 0) {
+  if ((parts?.length || 0) === 0) {
     return 'UL';
   }
 

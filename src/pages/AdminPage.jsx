@@ -79,19 +79,19 @@ export default function AdminPage() {
       <motion.section className="admin-summary" variants={staggerContainer}>
         <motion.div className="admin-summary__card" variants={itemVariants}>
           <span>Users</span>
-          <strong>{loading ? '—' : users.length}</strong>
+          <strong>{loading ? '—' : (users || []).length}</strong>
         </motion.div>
         <motion.div className="admin-summary__card" variants={itemVariants}>
           <span>Lost items</span>
-          <strong>{loading ? '—' : collections.lost.length}</strong>
+          <strong>{loading ? '—' : (collections.lost || []).length}</strong>
         </motion.div>
         <motion.div className="admin-summary__card" variants={itemVariants}>
           <span>Found items</span>
-          <strong>{loading ? '—' : collections.found.length}</strong>
+          <strong>{loading ? '—' : (collections.found || []).length}</strong>
         </motion.div>
         <motion.div className="admin-summary__card" variants={itemVariants}>
           <span>Pending claims</span>
-          <strong>{loading ? '—' : claims.filter((claim) => claim.status === 'pending').length}</strong>
+          <strong>{loading ? '—' : ((claims || []).filter((claim) => claim.status === 'pending') || []).length}</strong>
         </motion.div>
       </motion.section>
 

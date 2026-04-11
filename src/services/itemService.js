@@ -7,7 +7,7 @@ const itemService = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
 
-    return { item: response.item };
+    return { item: response?.item, matchedItems: response?.matchedItems || [] };
   },
 
   reportFoundItem: async (data) => {
@@ -16,7 +16,7 @@ const itemService = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
 
-    return { item: response.item };
+    return { item: response?.item, matchedItems: response?.matchedItems || [] };
   },
 
   getMyItems: async ({ type, status, sort } = {}) => {

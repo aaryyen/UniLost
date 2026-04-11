@@ -1,14 +1,20 @@
 import Item from '../models/Item.js';
 import Claim from '../models/Claim.js';
 import User from '../models/User.js';
+import { analyzeImage } from '../services/aiService.js';
 import {
   summarizeClaimOverview,
 } from '../utils/recoveryLogic.js';
+import {
+  findTopSimilarItems,
+  normalizeEmbedding,
+} from '../utils/embeddingSimilarity.js';
 
 // ─── POST /api/items (protected, with image upload) ──────────────────────────
 export const createItem = async (req, res) => {
   try {
     const { title, description, category, location, date, type } = req.body;
+    let matchedItems = [];
 
     // Build the image URL if a file was uploaded
     let imageUrl = null;
@@ -17,7 +23,11 @@ export const createItem = async (req, res) => {
       imageUrl = `/uploads/${req.file.filename}`;
     }
 
-    const item = await Item.create({
+    const aiData = req.file?.path
+      ? await analyzeImage(req.file.path, description)
+      : null;
+
+    const itemPayload = {
       title,
       description,
       category,
@@ -26,9 +36,52 @@ export const createItem = async (req, res) => {
       type,
       imageUrl,
       reportedBy: req.user._id,
-    });
+    };
 
-    return res.status(201).json({ success: true, message: 'Item reported successfully', item });
+    if (aiData?.caption) {
+      itemPayload.ai_caption = aiData.caption;
+    }
+
+    if (aiData?.embedding?.length) {
+      itemPayload.ai_embedding = normalizeEmbedding(aiData.embedding) || [];
+    }
+
+    if (itemPayload.ai_embedding.length > 0) {
+      const existingItems = await Item.find({
+        ai_embedding: { $exists: true, $ne: [] },
+      })
+        .select(
+          'title description category location date imageUrl ai_caption ai_embedding type reportedBy status createdAt updatedAt'
+        )
+        .populate('reportedBy', 'name collegeId')
+        .lean();
+
+      matchedItems = findTopSimilarItems(itemPayload.ai_embedding, existingItems, {
+        threshold: 0.75,
+        limit: 5,
+      });
+
+      if (matchedItems.length > 0) {
+        console.log(
+          '[AI Matching] Similar items for new upload:',
+          matchedItems.map((match) => ({
+            itemId: String(match._id || match.id || ''),
+            similarityScore: match.similarityScore,
+            title: match.title,
+            type: match.type,
+          }))
+        );
+      }
+    }
+
+    const item = await Item.create(itemPayload);
+
+    return res.status(201).json({
+      success: true,
+      message: 'Item reported successfully',
+      item,
+      matchedItems,
+    });
   } catch (error) {
     if (error.name === 'ValidationError') {
       const messages = Object.values(error.errors).map((e) => e.message);
@@ -233,25 +286,49 @@ export const getItemsByType = async (req, res) => {
  */
 export const matchItems = async (req, res) => {
   try {
-    const { embedding } = req.body;
+    const { embedding, itemId, type, limit } = req.body || {};
 
-    if (!embedding || !Array.isArray(embedding)) {
-      return res.status(400).json({ success: false, message: 'embedding array is required' });
+    let queryEmbedding = normalizeEmbedding(embedding);
+
+    if (!queryEmbedding && itemId) {
+      const sourceItem = await Item.findById(itemId).select('ai_embedding type');
+      if (!sourceItem) {
+        return res.status(404).json({ success: false, message: 'Source item not found' });
+      }
+      queryEmbedding = normalizeEmbedding(sourceItem.ai_embedding);
+      if (!queryEmbedding) {
+        return res.status(400).json({ success: false, message: 'Source item has no ai_embedding data' });
+      }
     }
 
-    // Cosine similarity helper
-    const cosineSimilarity = (vecA, vecB) => {
-      if (!vecA.length || !vecB.length || vecA.length !== vecB.length) return 0;
-      const dot = vecA.reduce((sum, a, i) => sum + a * vecB[i], 0);
-      const magA = Math.sqrt(vecA.reduce((sum, a) => sum + a * a, 0));
-      const magB = Math.sqrt(vecB.reduce((sum, b) => sum + b * b, 0));
-      return magA && magB ? dot / (magA * magB) : 0;
+    if (!queryEmbedding) {
+      return res.status(400).json({
+        success: false,
+        message: 'Provide an embedding array, or an itemId with stored ai_embedding data',
+      });
+    }
+
+    const maxResults = Number.isFinite(Number(limit)) ? Math.max(1, Math.min(20, Number(limit))) : 5;
+
+    const filter = {
+      ai_embedding: { $exists: true, $ne: [] },
     };
 
-    // Fetch all items that already have embeddings stored
-    const items = await Item.find({ embedding: { $not: { $size: 0 } } })
-      .select('+embedding')
-      .populate('reportedBy', 'name collegeId');
+    // Optional filter: match within a specific type (lost/found)
+    if (type && ['lost', 'found'].includes(type)) {
+      filter.type = type;
+    }
+
+    if (itemId) {
+      filter._id = { $ne: itemId };
+    }
+
+    const items = await Item.find(filter)
+      .select(
+        'title description category location date imageUrl ai_caption ai_embedding type reportedBy status createdAt updatedAt'
+      )
+      .populate('reportedBy', 'name collegeId')
+      .lean();
 
     if (!items.length) {
       // Fallback: return the 3 most-recent open items
@@ -267,21 +344,15 @@ export const matchItems = async (req, res) => {
       });
     }
 
-    // Score and sort
-    const scored = items
-      .map((item) => ({
-        item,
-        score: cosineSimilarity(embedding, item.embedding),
-      }))
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 3);
+    const matches = findTopSimilarItems(queryEmbedding, items, {
+      threshold: 0.75,
+      limit: maxResults,
+      excludeId: itemId,
+    });
 
     return res.status(200).json({
       success: true,
-      matches: scored.map(({ item, score }) => ({
-        ...item.toObject(),
-        similarityScore: parseFloat(score.toFixed(4)),
-      })),
+      matches,
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });

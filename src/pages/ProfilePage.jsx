@@ -147,7 +147,7 @@ export default function ProfilePage() {
 
           <div className="profile-section">
             <h2>Badges</h2>
-            {profile.badges?.length ? (
+                {(profile.badges || []).length ? (
               <motion.div className="profile-badge-grid" variants={staggerContainer}>
                 {profile.badges.map((badge) => (
                   <motion.div key={badge.id} className="profile-badge-card" variants={itemVariants}>
@@ -197,7 +197,7 @@ export default function ProfilePage() {
 
                 <div className="profile-card profile-card--full">
                   <span className="profile-card__label">Featured badge</span>
-                  {profile.badges?.length ? (
+              {(profile.badges || []).length ? (
                     <motion.div className="profile-option-grid" variants={staggerContainer}>
                       {profile.badges.map((badge) => (
                         <motion.button

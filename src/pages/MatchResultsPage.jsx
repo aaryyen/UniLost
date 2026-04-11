@@ -82,7 +82,7 @@ export default function MatchResultsPage() {
           <h2>No report selected</h2>
           <p>Pick a report from the claim flow or history to view its matches.</p>
         </motion.div>
-      ) : matches.length === 0 ? (
+      ) : (matches || []).length === 0 ? (
         <motion.div className="matches-empty" variants={itemVariants}>
           <span className="matches-empty__icon"><Search size={18} /></span>
           <h2>No eligible matches</h2>

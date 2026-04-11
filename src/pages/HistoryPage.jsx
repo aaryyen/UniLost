@@ -119,7 +119,7 @@ export default function HistoryPage() {
           <span className="history-page__empty-icon"><Inbox size={18} /></span>
           <strong>Loading history</strong>
         </motion.div>
-      ) : filteredRows.length === 0 ? (
+      ) : (filteredRows || []).length === 0 ? (
         <motion.div className="history-page__empty" variants={itemVariants}>
           <span className="history-page__empty-icon"><Inbox size={18} /></span>
           <strong>No activity yet</strong>

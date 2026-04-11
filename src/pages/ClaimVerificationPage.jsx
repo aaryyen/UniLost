@@ -18,6 +18,7 @@ const STEPS = [
   'Review details',
   'Submit claim',
 ];
+const STEP_COUNT = STEPS?.length || 0;
 
 const pageVariants = {
   hidden: { opacity: 0, y: 10 },
@@ -194,7 +195,7 @@ export default function ClaimVerificationPage() {
               onClick={() => selectMatch(report.id, report.matches?.[0]?.id)}
             >
               <strong>{report.title}</strong>
-              <span>{report.matches?.length || 0} matches ready</span>
+              <span>{(report.matches || []).length} matches ready</span>
             </button>
           ))}
         </motion.aside>
@@ -328,12 +329,12 @@ export default function ClaimVerificationPage() {
               Back
             </button>
 
-            {step < STEPS.length - 1 ? (
+            {step < STEP_COUNT - 1 ? (
               <button
                 type="button"
                 className="btn btn-primary"
                 disabled={!canContinue}
-                onClick={() => setStep((current) => Math.min(current + 1, STEPS.length - 1))}
+                onClick={() => setStep((current) => Math.min(current + 1, STEP_COUNT - 1))}
               >
                 Continue <ArrowRight size={15} />
               </button>

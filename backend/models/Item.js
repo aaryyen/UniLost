@@ -42,6 +42,14 @@ const itemSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    ai_caption: {
+      type: String,
+      default: '',
+    },
+    ai_embedding: {
+      type: Array,
+      default: [],
+    },
     type: {
       type: String,
       required: [true, 'Item type is required'],

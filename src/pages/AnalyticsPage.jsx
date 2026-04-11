@@ -52,7 +52,7 @@ export default function AnalyticsPage() {
             <Tag size={16} color="var(--accent-strong)" />
             <h3 style={{ color: 'var(--text-strong)', fontSize: 18 }}>Most reported categories</h3>
           </div>
-          {categories.length === 0 ? (
+          {((categories || []).length === 0) ? (
             <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No category activity</p>
           ) : (
             <div style={{ display: 'grid', gap: 14 }}>
@@ -86,7 +86,7 @@ export default function AnalyticsPage() {
             <MapPin size={16} color="var(--accent-strong)" />
             <h3 style={{ color: 'var(--text-strong)', fontSize: 18 }}>Top report locations</h3>
           </div>
-          {locations.length === 0 ? (
+          {((locations || []).length === 0) ? (
             <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No location data</p>
           ) : (
             <div style={{ display: 'grid', gap: 12 }}>

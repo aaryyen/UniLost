@@ -3,9 +3,28 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, Calendar, CheckCircle2, Image, MapPin, Upload, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import itemService from '../services/itemService';
+import { resolveMediaUrl } from '../utils/media';
 
 const CATEGORIES = ['Electronics', 'ID / Cards', 'Books & Notes', 'Accessories', 'Clothing', 'Keys', 'Wallet / Bag', 'Sports', 'Other'];
 const STEP_LABELS = ['Item', 'Context', 'Review'];
+const STEP_COUNT = STEP_LABELS?.length || 0;
+
+function formatSimilarityScore(score) {
+  const numericScore = Number(score);
+
+  if (!Number.isFinite(numericScore)) {
+    return null;
+  }
+
+  const percentScore = numericScore <= 1 ? numericScore * 100 : numericScore;
+  return Math.round(percentScore);
+}
+
+function getConfidenceTone(score) {
+  if (score > 70) return 'strong';
+  if (score >= 40) return 'medium';
+  return 'weak';
+}
 
 function getConfig(type) {
   if (type === 'found') {
@@ -40,8 +59,15 @@ export default function ReportFormFlow({ type = 'lost' }) {
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
+  const [matchedItems, setMatchedItems] = useState([]);
   const fileRef = useRef(null);
   const navigate = useNavigate();
+  const sortedMatchedItems = useMemo(
+    () => [...(matchedItems || [])].sort(
+      (left, right) => (formatSimilarityScore(right?.similarityScore) || 0) - (formatSimilarityScore(left?.similarityScore) || 0)
+    ),
+    [matchedItems]
+  );
 
   const processFile = (file) => {
     if (!file?.type.startsWith('image/')) return;
@@ -74,12 +100,12 @@ export default function ReportFormFlow({ type = 'lost' }) {
     }
 
     setErrors((current) => ({ ...current, ...nextErrors }));
-    return Object.keys(nextErrors).length === 0;
+    return (Object.keys(nextErrors) || []).length === 0;
   };
 
   const goNext = () => {
     if (validateFields(step)) {
-      setStep((current) => Math.min(current + 1, STEP_LABELS.length - 1));
+      setStep((current) => Math.min(current + 1, STEP_COUNT - 1));
     }
   };
 
@@ -102,14 +128,18 @@ export default function ReportFormFlow({ type = 'lost' }) {
     setLoading(true);
     try {
       let createdItem = null;
+      let nextMatchedItems = [];
       if (type === 'found') {
         const response = await itemService.reportFoundItem({ ...form, image: image?.file });
         createdItem = response?.item;
+        nextMatchedItems = response?.matchedItems || [];
       } else {
         const response = await itemService.reportLostItem({ ...form, image: image?.file });
         createdItem = response?.item;
+        nextMatchedItems = response?.matchedItems || [];
       }
 
+      setMatchedItems(nextMatchedItems || []);
       setDone(true);
       const createdItemId = createdItem?._id || createdItem?.id;
       const nextPath = type === 'lost' && createdItemId
@@ -139,6 +169,63 @@ export default function ReportFormFlow({ type = 'lost' }) {
           <CheckCircle2 size={48} className={`report-success__icon ${type === 'found' ? 'report-success__icon--green' : ''}`} />
           <h2>Report submitted</h2>
           <p>{config.successBody}</p>
+
+          <div className="report-success__matches">
+            <div className="report-success__matches-header">
+              <h3>🔥 Possible Matches</h3>
+            </div>
+
+            {(sortedMatchedItems || []).length === 0 ? (
+              <p className="report-success__empty">No strong matches found yet.</p>
+            ) : (
+              <div className="report-success__match-list">
+                {(sortedMatchedItems || []).map((match, index) => {
+                  const similarityScore = formatSimilarityScore(match?.similarityScore);
+                  const confidenceTone = getConfidenceTone(similarityScore || 0);
+                  const itemId = match?._id || match?.id || `${match?.title || 'match'}-${match?.location || 'item'}`;
+
+                  return (
+                    <div
+                      key={itemId}
+                      className={`report-success__match-card ${index === 0 ? 'report-success__match-card--featured' : ''}`}
+                    >
+                      <div className="report-success__match-main">
+                        <div className="report-success__match-copy">
+                          <strong>{match?.title || match?.category || 'Possible item match'}</strong>
+                          <span className="report-success__match-caption">{match?.ai_caption || 'AI caption unavailable'}</span>
+                          <span className="report-success__match-location">{match?.location || 'Location not provided'}</span>
+                        </div>
+
+                        {similarityScore !== null && (
+                          <span className={`report-success__match-score report-success__match-score--${confidenceTone}`}>
+                            {similarityScore}% match
+                          </span>
+                        )}
+                      </div>
+
+                      {(match?.imageUrl || match?.category || match?.type) && (
+                        <div className="report-success__match-meta">
+                          {match?.imageUrl && (
+                            <img
+                              src={resolveMediaUrl(match.imageUrl)}
+                              alt={match?.title || 'Matched item'}
+                              className="report-success__match-image"
+                            />
+                          )}
+
+                          <div className="report-success__match-details">
+                            {match?.category && <span>{match.category}</span>}
+                            {match?.type && <span>{match.type === 'found' ? 'Found item' : 'Lost report'}</span>}
+                            {index === 0 && <span>Top suggestion</span>}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </motion.div>
       </div>
     );
