@@ -1,157 +1,233 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, XCircle, BarChart2, TrendingUp, MapPin, Package } from 'lucide-react';
+import authService from '../services/authService';
 import claimService from '../services/claimService';
 import itemService from '../services/itemService';
-import { timeAgo } from '../utils/formatDate';
+import { formatDate } from '../utils/formatDate';
 import './AdminPage.css';
 
-const statusBadge = (s) => ({ pending: 'badge-orange', approved: 'badge-green', rejected: 'badge-red' }[s] || 'badge-gray');
+const pageVariants = {
+  hidden: { opacity: 0, y: 10 },
+  show: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.3, staggerChildren: 0.05 },
+  },
+};
 
-const ANALYTICS = [
-  { label: 'Most Lost Category', value: 'Electronics', icon: <Package size={20}/>, color: 'blue' },
-  { label: 'Top Location',       value: 'Library',     icon: <MapPin size={20}/>,   color: 'teal' },
-  { label: 'Recovery Rate',      value: '67%',         icon: <TrendingUp size={20}/>,color: 'green' },
-  { label: 'Pending Review',     value: '3',           icon: <BarChart2 size={20}/>, color: 'orange' },
-];
+const itemVariants = {
+  hidden: { opacity: 0, y: 10 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
+};
+
+const staggerContainer = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.05 } },
+};
+
+function splitItems(items) {
+  return {
+    lost: items.filter((item) => item.type === 'lost'),
+    found: items.filter((item) => item.type === 'found'),
+  };
+}
 
 export default function AdminPage() {
-  const [claims,  setClaims]  = useState([]);
-  const [items,   setItems]   = useState([]);
+  const [users, setUsers] = useState([]);
+  const [items, setItems] = useState([]);
+  const [claims, setClaims] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([claimService.getAllClaims(), itemService.getAllItems()])
-      .then(([c, i]) => { setClaims(c.claims); setItems(i.items); })
+    Promise.all([
+      authService.getUsers().catch(() => ({ users: [] })),
+      itemService.getAllItems().catch(() => ({ items: [] })),
+      claimService.getAllClaims().catch(() => ({ claims: [] })),
+    ])
+      .then(([usersResponse, itemsResponse, claimsResponse]) => {
+        setUsers(usersResponse.users || []);
+        setItems(itemsResponse.items || []);
+        setClaims(claimsResponse.claims || []);
+      })
       .finally(() => setLoading(false));
   }, []);
 
-  const handleApprove = async (id) => {
-    await claimService.approveClaim(id);
-    setClaims((prev) => prev.map((c) => c.id === id ? { ...c, status: 'approved' } : c));
-  };
-  const handleReject = async (id) => {
-    await claimService.rejectClaim(id);
-    setClaims((prev) => prev.map((c) => c.id === id ? { ...c, status: 'rejected' } : c));
-  };
+  const collections = useMemo(() => splitItems(items), [items]);
 
-  const fade = (i) => ({ initial: { opacity: 0, y: 16 }, animate: { opacity: 1, y: 0 }, transition: { delay: i * 0.08 } });
+  const handleClaimUpdate = async (claimId, action) => {
+    if (action === 'approve') {
+      await claimService.approveClaim(claimId);
+      setClaims((current) => current.map((claim) => (
+        (claim._id || claim.id) === claimId ? { ...claim, status: 'approved' } : claim
+      )));
+      return;
+    }
+
+    await claimService.rejectClaim(claimId);
+    setClaims((current) => current.map((claim) => (
+      (claim._id || claim.id) === claimId ? { ...claim, status: 'rejected' } : claim
+    )));
+  };
 
   return (
-    <div className="admin-page">
-      <motion.div {...fade(0)} className="admin-header">
-        <h1>Admin Dashboard</h1>
-        <p>Manage claims, items, and platform analytics.</p>
-      </motion.div>
+    <motion.div className="admin-page" initial="hidden" animate="show" variants={pageVariants}>
+      <motion.header className="admin-header" variants={itemVariants}>
+        <h1>Admin</h1>
+        <p>Review claims, monitor the item database, and inspect registered users.</p>
+      </motion.header>
 
-      {/* Analytics cards */}
-      <div className="admin-analytics">
-        {ANALYTICS.map((a, i) => (
-          <motion.div key={a.label} className={`admin-stat admin-stat--${a.color}`} {...fade(i)}>
-            <div className={`admin-stat__icon admin-stat__icon--${a.color}`}>{a.icon}</div>
-            <div>
-              <div className="admin-stat__value">{a.value}</div>
-              <div className="admin-stat__label">{a.label}</div>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+      <motion.section className="admin-summary" variants={staggerContainer}>
+        <motion.div className="admin-summary__card" variants={itemVariants}>
+          <span>Users</span>
+          <strong>{loading ? '—' : users.length}</strong>
+        </motion.div>
+        <motion.div className="admin-summary__card" variants={itemVariants}>
+          <span>Lost items</span>
+          <strong>{loading ? '—' : collections.lost.length}</strong>
+        </motion.div>
+        <motion.div className="admin-summary__card" variants={itemVariants}>
+          <span>Found items</span>
+          <strong>{loading ? '—' : collections.found.length}</strong>
+        </motion.div>
+        <motion.div className="admin-summary__card" variants={itemVariants}>
+          <span>Pending claims</span>
+          <strong>{loading ? '—' : claims.filter((claim) => claim.status === 'pending').length}</strong>
+        </motion.div>
+      </motion.section>
 
-      {/* Claims Table */}
-      <motion.div {...fade(4)} className="admin-section">
-        <h2 className="admin-section__title">Claim Requests</h2>
+      <motion.section className="admin-panel" variants={itemVariants}>
+        <div className="admin-panel__header">
+          <h2>Claim verification</h2>
+        </div>
         <div className="admin-table-wrap">
-          {loading ? (
-            <div className="admin-skeleton-rows">
-              {[1,2,3].map(i => <div key={i} className="admin-skeleton-row"/>)}
-            </div>
-          ) : (
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Claim ID</th>
-                  <th>Item</th>
-                  <th>College ID</th>
-                  <th>Submitted</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {claims.map((c) => (
-                  <tr key={c.id}>
-                    <td className="mono">{c.id}</td>
-                    <td><strong>{c.itemTitle}</strong></td>
-                    <td>{c.collegeId}</td>
-                    <td>{timeAgo(c.submittedAt)}</td>
-                    <td><span className={`badge ${statusBadge(c.status)}`}>{c.status}</span></td>
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>User</th>
+                <th>Report</th>
+                <th>Status</th>
+                <th>Submitted</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {claims.map((claim) => {
+                const claimId = claim._id || claim.id;
+                return (
+                  <tr key={claimId}>
+                    <td>{claim.itemId?.title || '—'}</td>
+                    <td>{claim.userId?.name || '—'}</td>
+                    <td>{claim.reportId?.title || '—'}</td>
+                    <td><span className="badge badge-gray">{claim.status}</span></td>
+                    <td>{formatDate(claim.createdAt)}</td>
                     <td>
-                      <div className="admin-actions">
-                        {c.status === 'pending' && (
-                          <>
-                            <button className="btn btn-success btn-sm" onClick={() => handleApprove(c.id)}>
-                              <CheckCircle2 size={13}/> Approve
-                            </button>
-                            <button className="btn btn-danger btn-sm" onClick={() => handleReject(c.id)}>
-                              <XCircle size={13}/> Reject
-                            </button>
-                          </>
-                        )}
-                        {c.status !== 'pending' && <span className="admin-resolved">Resolved</span>}
-                      </div>
+                      {claim.status === 'pending' ? (
+                        <div className="admin-actions">
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => handleClaimUpdate(claimId, 'approve')}>
+                            Approve
+                          </button>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleClaimUpdate(claimId, 'reject')}>
+                            Reject
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="admin-muted">Resolved</span>
+                      )}
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      </motion.div>
+      </motion.section>
 
-      {/* Items Table */}
-      <motion.div {...fade(5)} className="admin-section mt-8">
-        <h2 className="admin-section__title">All Reported Items</h2>
-        <div className="admin-table-wrap">
-          {loading ? (
-            <div className="admin-skeleton-rows">
-              {[1,2,3].map(i => <div key={i} className="admin-skeleton-row"/>)}
-            </div>
-          ) : (
+      <motion.section className="admin-grid" variants={staggerContainer}>
+        <motion.div className="admin-panel" variants={itemVariants}>
+          <div className="admin-panel__header">
+            <h2>Lost items</h2>
+          </div>
+          <div className="admin-table-wrap">
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>ID</th>
                   <th>Title</th>
-                  <th>Type</th>
+                  <th>Owner</th>
                   <th>Category</th>
-                  <th>Location</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => (
-                  <tr key={item.id}>
-                    <td className="mono">{item.id}</td>
-                    <td><strong>{item.title}</strong></td>
-                    <td>
-                      <span className={`badge ${item.type === 'lost' ? 'badge-blue' : 'badge-green'}`}>
-                        {item.type}
-                      </span>
-                    </td>
+                {collections.lost.map((item) => (
+                  <tr key={item._id || item.id}>
+                    <td>{item.title}</td>
+                    <td>{item.reportedBy?.name || '—'}</td>
                     <td>{item.category}</td>
-                    <td>{item.location}</td>
-                    <td>
-                      <span className={`badge ${item.status === 'matched' ? 'badge-green' : 'badge-orange'}`}>
-                        {item.status}
-                      </span>
-                    </td>
+                    <td>{item.status}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          )}
+          </div>
+        </motion.div>
+
+        <motion.div className="admin-panel" variants={itemVariants}>
+          <div className="admin-panel__header">
+            <h2>Found items</h2>
+          </div>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Owner</th>
+                  <th>Category</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {collections.found.map((item) => (
+                  <tr key={item._id || item.id}>
+                    <td>{item.title}</td>
+                    <td>{item.reportedBy?.name || '—'}</td>
+                    <td>{item.category}</td>
+                    <td>{item.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </motion.div>
+      </motion.section>
+
+      <motion.section className="admin-panel" variants={itemVariants}>
+        <div className="admin-panel__header">
+          <h2>Users</h2>
         </div>
-      </motion.div>
-    </div>
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email</th>
+                <th>College ID</th>
+                <th>Role</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((account) => (
+                <tr key={account._id || account.id}>
+                  <td>{account.name}</td>
+                  <td>{account.email}</td>
+                  <td>{account.collegeId}</td>
+                  <td>{account.role}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </motion.section>
+    </motion.div>
   );
 }

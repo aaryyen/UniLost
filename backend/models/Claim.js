@@ -7,6 +7,11 @@ const claimSchema = new mongoose.Schema(
       ref: 'Item',
       required: [true, 'Item reference is required'],
     },
+    reportId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Item',
+      required: [true, 'Lost report reference is required'],
+    },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

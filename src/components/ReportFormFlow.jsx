@@ -1,0 +1,289 @@
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { AlertCircle, Calendar, CheckCircle2, Image, MapPin, Upload, X } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import itemService from '../services/itemService';
+
+const CATEGORIES = ['Electronics', 'ID / Cards', 'Books & Notes', 'Accessories', 'Clothing', 'Keys', 'Wallet / Bag', 'Sports', 'Other'];
+const STEP_LABELS = ['Item', 'Context', 'Review'];
+
+function getConfig(type) {
+  if (type === 'found') {
+    return {
+      dateLabel: 'Date found',
+      locationLabel: 'Found location',
+      locationPlaceholder: 'Main gate',
+      descriptionPlaceholder: 'Brand, color, contents, or marks',
+      submitLabel: 'Submit found item',
+      redirectPath: '/dashboard',
+      successBody: 'The found item is now available for matching.',
+    };
+  }
+
+  return {
+    dateLabel: 'Date lost',
+    locationLabel: 'Last seen',
+    locationPlaceholder: 'Library second floor',
+    descriptionPlaceholder: 'Brand, color, and identifying details',
+    submitLabel: 'Submit lost report',
+    redirectPath: '/claim',
+    successBody: 'UniLost is now checking for eligible matches.',
+  };
+}
+
+export default function ReportFormFlow({ type = 'lost' }) {
+  const config = useMemo(() => getConfig(type), [type]);
+  const [step, setStep] = useState(0);
+  const [form, setForm] = useState({ title: '', description: '', location: '', date: '', category: '' });
+  const [errors, setErrors] = useState({});
+  const [image, setImage] = useState(null);
+  const [dragging, setDragging] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
+  const fileRef = useRef(null);
+  const navigate = useNavigate();
+
+  const processFile = (file) => {
+    if (!file?.type.startsWith('image/')) return;
+    setImage({ file, preview: URL.createObjectURL(file) });
+  };
+
+  const onDrop = useCallback((event) => {
+    event.preventDefault();
+    setDragging(false);
+    processFile(event.dataTransfer.files[0]);
+  }, []);
+
+  const updateField = (key) => (event) => {
+    setForm((current) => ({ ...current, [key]: event.target.value }));
+    setErrors((current) => ({ ...current, [key]: '' }));
+  };
+
+  const validateFields = (targetStep) => {
+    const nextErrors = {};
+
+    if (targetStep === 0) {
+      if (!form.title) nextErrors.title = 'Required';
+      if (!form.category) nextErrors.category = 'Required';
+    }
+
+    if (targetStep === 1) {
+      if (!form.description) nextErrors.description = 'Required';
+      if (!form.location) nextErrors.location = 'Required';
+      if (!form.date) nextErrors.date = 'Required';
+    }
+
+    setErrors((current) => ({ ...current, ...nextErrors }));
+    return Object.keys(nextErrors).length === 0;
+  };
+
+  const goNext = () => {
+    if (validateFields(step)) {
+      setStep((current) => Math.min(current + 1, STEP_LABELS.length - 1));
+    }
+  };
+
+  const goBack = () => setStep((current) => Math.max(current - 1, 0));
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
+    const validItem = validateFields(0);
+    const validContext = validateFields(1);
+    if (!validItem) {
+      setStep(0);
+      return;
+    }
+    if (!validContext) {
+      setStep(1);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      let createdItem = null;
+      if (type === 'found') {
+        const response = await itemService.reportFoundItem({ ...form, image: image?.file });
+        createdItem = response?.item;
+      } else {
+        const response = await itemService.reportLostItem({ ...form, image: image?.file });
+        createdItem = response?.item;
+      }
+
+      setDone(true);
+      const createdItemId = createdItem?._id || createdItem?.id;
+      const nextPath = type === 'lost' && createdItemId
+        ? `${config.redirectPath}?reportId=${createdItemId}`
+        : config.redirectPath;
+      setTimeout(() => navigate(nextPath), 1500);
+    } catch (error) {
+      const message = error?.response?.data?.message || error?.message || 'Submission failed';
+      setErrors((current) => ({ ...current, api: message }));
+      setStep(1);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const removeImage = () => {
+    setImage(null);
+    if (fileRef.current) {
+      fileRef.current.value = '';
+    }
+  };
+
+  if (done) {
+    return (
+      <div className="report-success">
+        <motion.div initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="report-success__card">
+          <CheckCircle2 size={48} className={`report-success__icon ${type === 'found' ? 'report-success__icon--green' : ''}`} />
+          <h2>Report submitted</h2>
+          <p>{config.successBody}</p>
+        </motion.div>
+      </div>
+    );
+  }
+
+  return (
+      <div className="report-page">
+        <div className="report-page__header">
+          <div className="report-page__tabs">
+            <Link to="/report-lost" className={`report-page__tab ${type === 'lost' ? 'report-page__tab--active' : ''}`}>Lost</Link>
+            <Link to="/report-found" className={`report-page__tab ${type === 'found' ? 'report-page__tab--active' : ''}`}>Found</Link>
+          </div>
+          <h1>Report</h1>
+        </div>
+
+      <motion.div className="report-card" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}>
+        <div className="report-steps">
+          {STEP_LABELS.map((label, index) => (
+            <div key={label} className={`report-step ${step === index ? 'report-step--active' : ''} ${step > index ? 'report-step--complete' : ''}`}>
+              <span className="report-step__index">{index + 1}</span>
+              <span>{label}</span>
+            </div>
+          ))}
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate>
+          <AnimatePresence mode="wait">
+            {step === 0 && (
+              <motion.div key="item" className="report-panel" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
+                <div className="report-panel__section">
+                  <div className="report-section-label">
+                    <Image size={14} />
+                    Image
+                  </div>
+
+                  <div
+                    className={`drop-zone ${dragging ? 'drop-zone--active' : ''} ${image ? 'drop-zone--filled' : ''}`}
+                    onDrop={onDrop}
+                    onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+                    onDragLeave={() => setDragging(false)}
+                    onClick={() => !image && fileRef.current?.click()}
+                  >
+                    <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={(event) => processFile(event.target.files[0])} />
+                    {image ? (
+                      <div className="drop-preview">
+                        <img src={image.preview} alt="Preview" className="drop-preview__img" />
+                        <button type="button" className="drop-preview__remove" onClick={(event) => { event.stopPropagation(); removeImage(); }}>
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="drop-empty">
+                        <Upload size={24} />
+                        <p><strong>Upload image</strong></p>
+                        <span>Optional</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="report-grid">
+                  <div className="form-group">
+                    <label>Item name</label>
+                    <input className="form-input" value={form.title} onChange={updateField('title')} placeholder="Item name" />
+                    {errors.title && <span className="form-error"><AlertCircle size={12} /> {errors.title}</span>}
+                  </div>
+
+                  <div className="form-group">
+                    <label>Category</label>
+                    <select className="form-select" value={form.category} onChange={updateField('category')}>
+                      <option value="">Select category</option>
+                      {CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+                    </select>
+                    {errors.category && <span className="form-error"><AlertCircle size={12} /> {errors.category}</span>}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {step === 1 && (
+              <motion.div key="context" className="report-panel" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
+                <div className="form-group">
+                  <label>Description</label>
+                  <textarea className="form-textarea" rows={4} value={form.description} onChange={updateField('description')} placeholder={config.descriptionPlaceholder} />
+                  {errors.description && <span className="form-error"><AlertCircle size={12} /> {errors.description}</span>}
+                </div>
+
+                <div className="report-grid">
+                  <div className="form-group">
+                    <label><MapPin size={13} /> {config.locationLabel}</label>
+                    <input className="form-input" value={form.location} onChange={updateField('location')} placeholder={config.locationPlaceholder} />
+                    {errors.location && <span className="form-error"><AlertCircle size={12} /> {errors.location}</span>}
+                  </div>
+
+                  <div className="form-group">
+                    <label><Calendar size={13} /> {config.dateLabel}</label>
+                    <input type="date" className="form-input" value={form.date} onChange={updateField('date')} max={new Date().toISOString().split('T')[0]} />
+                    {errors.date && <span className="form-error"><AlertCircle size={12} /> {errors.date}</span>}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
+            {step === 2 && (
+              <motion.div key="review" className="report-panel" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
+                <div className="report-review">
+                  <div className="report-review__row">
+                    <span>Item</span>
+                    <strong>{form.title || 'Not set'}</strong>
+                  </div>
+                  <div className="report-review__row">
+                    <span>Category</span>
+                    <strong>{form.category || 'Not set'}</strong>
+                  </div>
+                  <div className="report-review__row">
+                    <span>Location</span>
+                    <strong>{form.location || 'Not set'}</strong>
+                  </div>
+                  <div className="report-review__row">
+                    <span>Date</span>
+                    <strong>{form.date || 'Not set'}</strong>
+                  </div>
+                  <div className="report-review__row report-review__row--stacked">
+                    <span>Description</span>
+                    <strong>{form.description || 'Not set'}</strong>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {errors.api && <div className="auth-alert mt-4"><AlertCircle size={16} /> {errors.api}</div>}
+
+          <div className="report-nav">
+            <button type="button" className="btn btn-ghost" onClick={goBack} disabled={step === 0}>Back</button>
+            {step < 2 ? (
+              <button type="button" className="btn btn-primary" onClick={goNext}>Continue</button>
+            ) : (
+              <button type="submit" className="btn btn-primary" disabled={loading}>
+                {loading ? <><span className="spinner" /> Saving</> : config.submitLabel}
+              </button>
+            )}
+          </div>
+        </form>
+      </motion.div>
+    </div>
+  );
+}

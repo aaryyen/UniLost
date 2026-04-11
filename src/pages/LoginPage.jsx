@@ -1,135 +1,109 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Eye, EyeOff, Mail, Lock, MapPin, AlertCircle } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import './AuthPage.css';
 
 export default function LoginPage() {
-  const [form,    setForm]    = useState({ email: '', password: '' });
-  const [errors,  setErrors]  = useState({});
-  const [showPwd, setShowPwd] = useState(false);
+  const [form, setForm] = useState({ email: '', password: '' });
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [apiErr,  setApiErr]  = useState('');
+  const [mode, setMode] = useState('user');
+  const [error, setError] = useState('');
+  const { login, logout } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const from = location.state?.from?.pathname || (mode === 'admin' ? '/admin' : '/dashboard');
 
-  const { login }  = useAuth();
-  const navigate   = useNavigate();
-  const location   = useLocation();
-  const from       = location.state?.from?.pathname || '/dashboard';
-
-  const validate = () => {
-    const e = {};
-    if (!form.email)    e.email    = 'Email is required.';
-    else if (!/\S+@\S+\.\S+/.test(form.email)) e.email = 'Enter a valid email.';
-    if (!form.password) e.password = 'Password is required.';
-    return e;
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const e2 = validate();
-    if (Object.keys(e2).length) { setErrors(e2); return; }
-    setErrors({});
-    setApiErr('');
+  const submit = async (event) => {
+    event.preventDefault();
     setLoading(true);
+    setError('');
+
     try {
-      await login(form);
-      navigate(from, { replace: true });
-    } catch (err) {
-      setApiErr(err.message || 'Login failed. Please try again.');
+      const signedInUser = await login(form);
+
+      if (mode === 'admin' && signedInUser?.role !== 'admin') {
+        await logout();
+        setError('These credentials do not belong to an admin account.');
+        return;
+      }
+
+      navigate(mode === 'admin' ? '/admin' : from, { replace: true });
+    } catch (loginError) {
+      setError(loginError.message || 'Unable to sign in.');
     } finally {
       setLoading(false);
     }
   };
 
-  const set = (k) => (e) => {
-    setForm((p) => ({ ...p, [k]: e.target.value }));
-    setErrors((p) => ({ ...p, [k]: '' }));
-  };
-
   return (
     <div className="auth-page">
-      <motion.div
-        className="auth-card"
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.45 }}
-      >
-        {/* Header */}
+      <div className="auth-card">
         <div className="auth-card__header">
-          <Link to="/" className="auth-card__logo">
-            <span className="auth-card__logo-icon"><MapPin size={16} /></span>
-            Uni<strong>Lost</strong>
-          </Link>
-          <h1 className="auth-card__title">Welcome back</h1>
-          <p className="auth-card__sub">Sign in to your campus account</p>
+          <Link to="/" className="auth-card__brand">UniLost</Link>
+          <h1>{mode === 'admin' ? 'Admin login' : 'Sign in'}</h1>
+          <p>{mode === 'admin' ? 'Use an admin account to review claims and manage records.' : 'Access your recovery dashboard and claim updates.'}</p>
         </div>
 
-        {/* API Error */}
-        {apiErr && (
-          <div className="auth-alert">
-            <AlertCircle size={16} /> {apiErr}
-          </div>
-        )}
+        <div className="auth-mode-switch">
+          <button
+            type="button"
+            className={`auth-mode-switch__option ${mode === 'user' ? 'auth-mode-switch__option--active' : ''}`}
+            onClick={() => setMode('user')}
+          >
+            User login
+          </button>
+          <button
+            type="button"
+            className={`auth-mode-switch__option ${mode === 'admin' ? 'auth-mode-switch__option--active' : ''}`}
+            onClick={() => setMode('admin')}
+          >
+            Login as Admin
+          </button>
+        </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} noValidate>
-          {/* Email */}
-          <div className="form-group float-group">
-            <div className="auth-input-wrap">
-              <Mail size={16} className="auth-input-icon" />
-              <input
-                id="email"
-                type="email"
-                className={`form-input auth-input ${errors.email ? 'error' : ''}`}
-                placeholder=" "
-                value={form.email}
-                onChange={set('email')}
-                autoComplete="email"
-              />
-              <label htmlFor="email" className="float-label auth-float-label">Email address</label>
-            </div>
-            {errors.email && <p className="form-error"><AlertCircle size={12}/> {errors.email}</p>}
+        {error && <div className="auth-alert">{error}</div>}
+
+        <form onSubmit={submit} className="auth-form">
+          <div className="form-group">
+            <label>Email</label>
+            <input
+              type="email"
+              className="form-input"
+              value={form.email}
+              onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))}
+              placeholder="name@university.edu"
+              autoComplete="email"
+            />
           </div>
 
-          {/* Password */}
-          <div className="form-group float-group">
-            <div className="auth-input-wrap">
-              <Lock size={16} className="auth-input-icon" />
+          <div className="form-group">
+            <label>Password</label>
+            <div className="auth-password">
               <input
-                id="password"
-                type={showPwd ? 'text' : 'password'}
-                className={`form-input auth-input ${errors.password ? 'error' : ''}`}
-                placeholder=" "
+                type={showPassword ? 'text' : 'password'}
+                className="form-input"
                 value={form.password}
-                onChange={set('password')}
+                onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
+                placeholder="Enter your password"
                 autoComplete="current-password"
               />
-              <label htmlFor="password" className="float-label auth-float-label">Password</label>
-              <button type="button" className="auth-eye" onClick={() => setShowPwd(!showPwd)} tabIndex={-1}>
-                {showPwd ? <EyeOff size={16}/> : <Eye size={16}/>}
+              <button type="button" className="auth-password__toggle" onClick={() => setShowPassword((value) => !value)}>
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
             </div>
-            {errors.password && <p className="form-error"><AlertCircle size={12}/> {errors.password}</p>}
           </div>
 
-          {/* Row */}
-          <div className="auth-row">
-            <label className="auth-check">
-              <input type="checkbox" /> <span>Remember me</span>
-            </label>
-            <a href="#" className="auth-forgot">Forgot password?</a>
-          </div>
-
-          <button type="submit" className="btn btn-primary w-full mt-4" disabled={loading}>
-            {loading ? <><span className="spinner" /> Signing in…</> : 'Sign In'}
+          <button type="submit" className="btn btn-primary w-full" disabled={loading}>
+            {loading ? 'Signing in…' : mode === 'admin' ? 'Continue as admin' : 'Continue'}
           </button>
         </form>
 
         <p className="auth-switch">
-          Don't have an account? <Link to="/signup">Create one</Link>
+          Need an account? <Link to="/signup">Create one</Link>
         </p>
-      </motion.div>
+      </div>
     </div>
   );
 }

@@ -6,25 +6,18 @@ const AuthContext = createContext(null);
 
 // ─── Provider ─────────────────────────────────────────────────────────────────
 export function AuthProvider({ children }) {
-  const [user, setUser]       = useState(null);
-  const [token, setToken]     = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  // Rehydrate session from localStorage on mount
-  useEffect(() => {
-    const storedToken = localStorage.getItem('unilost_token');
-    const storedUser  = localStorage.getItem('unilost_user');
-    if (storedToken && storedUser) {
-      try {
-        setToken(storedToken);
-        setUser(JSON.parse(storedUser));
-      } catch {
-        localStorage.removeItem('unilost_token');
-        localStorage.removeItem('unilost_user');
-      }
+  const [user, setUser] = useState(() => {
+    try {
+      const stored = localStorage.getItem('unilost_user');
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      localStorage.removeItem('unilost_user');
+      localStorage.removeItem('unilost_token');
+      return null;
     }
-    setLoading(false);
-  }, []);
+  });
+  const [token, setToken]     = useState(() => localStorage.getItem('unilost_token') || null);
+  const [loading, setLoading] = useState(false);
 
   /**
    * Log in — persists token and user to localStorage.
@@ -67,10 +60,12 @@ export function AuthProvider({ children }) {
 }
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');
   return ctx;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export default AuthContext;

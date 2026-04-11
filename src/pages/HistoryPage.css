@@ -1,0 +1,127 @@
+.history-page {
+  display: grid;
+  gap: 24px;
+}
+
+.history-page__header {
+  display: grid;
+  gap: 16px;
+}
+
+.history-page__header p {
+  max-width: 560px;
+  color: var(--text-muted);
+}
+
+.history-page__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-page__filter {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.history-page__filter--active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 20%, var(--border));
+}
+
+.history-page__filter:hover {
+  transform: translateY(-1px);
+  color: var(--primary);
+}
+
+.history-list {
+  display: grid;
+  gap: 10px;
+}
+
+.history-card,
+.history-page__empty {
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.history-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.history-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.history-card--highlighted {
+  outline: 1px solid var(--primary-outline);
+}
+
+.history-card__main {
+  display: grid;
+  gap: 4px;
+}
+
+.history-card__main strong {
+  color: var(--text-strong);
+}
+
+.history-card__main span,
+.history-card__side small {
+  color: var(--text-muted);
+}
+
+.history-card__side {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+.history-page__empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 24px;
+  color: var(--text-muted);
+}
+
+.history-page__empty strong {
+  color: var(--text-strong);
+}
+
+.history-page__empty-icon {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  color: var(--primary);
+}
+
+@media (max-width: 640px) {
+  .history-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .history-card__side {
+    justify-items: start;
+  }
+}

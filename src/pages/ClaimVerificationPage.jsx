@@ -1,176 +1,350 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle2, ChevronRight, User, CreditCard, Phone, HelpCircle, PartyPopper } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
+import { ArrowRight, LockKeyhole, Radar, ShieldCheck } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import claimService from '../services/claimService';
+import itemService from '../services/itemService';
+import {
+  getMatchLabel,
+  resolveItemDate,
+  selectClaimContext,
+} from '../services/experienceService';
+import { formatDate } from '../utils/formatDate';
+import { resolveMediaUrl } from '../utils/media';
 import './ClaimVerificationPage.css';
 
 const STEPS = [
-  { id: 1, label: 'Item Details',  icon: CheckCircle2 },
-  { id: 2, label: 'College ID',    icon: CreditCard   },
-  { id: 3, label: 'Mobile No.',    icon: Phone        },
-  { id: 4, label: 'Verification',  icon: HelpCircle   },
-  { id: 5, label: 'Confirm',       icon: PartyPopper  },
+  'Select match',
+  'Review details',
+  'Submit claim',
 ];
 
+const pageVariants = {
+  hidden: { opacity: 0, y: 10 },
+  show: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.3, staggerChildren: 0.05 },
+  },
+};
+
+const itemVariants = {
+  hidden: { opacity: 0, y: 10 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
+};
+
+const staggerContainer = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.05 } },
+};
+
 export default function ClaimVerificationPage() {
-  const [step,    setStep]    = useState(1);
-  const [data,    setData]    = useState({
-    item: 'MacBook Pro 14" (87% match)',
-    collegeId: '', mobile: '', q1: '', q2: '',
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [claimOverview, setClaimOverview] = useState({
+    lostReports: [],
+    matchedReports: [],
+    unlocked: false,
+    hasLostReport: false,
   });
-  const [loading, setLoading] = useState(false);
-  const [done,    setDone]    = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [step, setStep] = useState(0);
+  const [done, setDone] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [data, setData] = useState({
+    serial: '',
+    description: '',
+  });
 
-  const update = (k) => (e) => setData((p) => ({ ...p, [k]: e.target.value }));
+  useEffect(() => {
+    itemService
+      .getClaimOverview()
+      .then((response) => setClaimOverview(response))
+      .finally(() => setLoading(false));
+  }, []);
 
-  const next = () => setStep((s) => Math.min(s + 1, 5));
-  const back = () => setStep((s) => Math.max(s - 1, 1));
+  const claimContext = useMemo(() => selectClaimContext({
+    lostReports: claimOverview.lostReports,
+    matchedReports: claimOverview.matchedReports,
+    selectedReportId: searchParams.get('reportId'),
+    selectedMatchId: searchParams.get('matchId'),
+    selectedItemId: searchParams.get('itemId'),
+  }), [claimOverview, searchParams]);
 
-  const submit = async () => {
-    setLoading(true);
+  const selectedReport = claimContext.selectedReport;
+  const selectedMatch = claimContext.selectedMatch;
+
+  const selectMatch = (reportId, matchId) => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('reportId', reportId);
+    nextParams.set('matchId', matchId);
+    nextParams.delete('itemId');
+    setSearchParams(nextParams);
+    setStep(0);
+    setError('');
+  };
+
+  const canContinue = step === 0
+    ? !!selectedMatch
+    : step === 1
+      ? !!selectedMatch
+      : !!data.serial.trim() && !!data.description.trim();
+
+  const submitClaim = async () => {
+    if (!selectedReport?.id || !selectedMatch?.id) {
+      return;
+    }
+
+    setSubmitting(true);
+    setError('');
+
     try {
-      await claimService.submitClaim({ ...data });
+      await claimService.submitClaim({
+        itemId: selectedMatch.id,
+        reportId: selectedReport.id,
+        answers: [
+          `Identifier: ${data.serial}`,
+          `Ownership details: ${data.description}`,
+        ],
+      });
       setDone(true);
+    } catch (submissionError) {
+      setError(
+        submissionError?.response?.data?.message
+        || submissionError?.message
+        || 'Unable to submit this claim.',
+      );
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
-  if (done) return (
-    <div className="claim-success">
-      <motion.div initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="claim-success__card">
-        <PartyPopper size={56} className="claim-success__icon" />
-        <h2>Claim Submitted!</h2>
-        <p>Your claim is under review. Admin will verify and contact you within 24–48 hours.</p>
-        <div className="badge badge-green mt-4" style={{ margin: '0 auto', fontSize: 14 }}>Claim Status: Pending Review</div>
+  if (done) {
+    return (
+      <motion.div className="claim-page" initial="hidden" animate="show" variants={pageVariants}>
+        <motion.section className="claim-state claim-state--success" variants={itemVariants}>
+          <span className="badge badge-green">Submitted</span>
+          <h1>Claim sent for verification</h1>
+          <p>Your claim is now pending admin review. UniLost has linked it to the matched item and your lost report.</p>
+          <Link to="/history" className="btn btn-primary">Open history</Link>
+        </motion.section>
       </motion.div>
-    </div>
-  );
+    );
+  }
+
+  if (loading) {
+    return (
+      <motion.div className="claim-page" initial="hidden" animate="show" variants={pageVariants}>
+        <motion.div className="claim-skeleton" variants={itemVariants} />
+      </motion.div>
+    );
+  }
+
+  if (!claimContext.hasLostReport) {
+    return (
+      <motion.div className="claim-page" initial="hidden" animate="show" variants={pageVariants}>
+        <motion.section className="claim-state" variants={itemVariants}>
+          <span className="claim-state__icon"><LockKeyhole size={18} /></span>
+          <h1>Claims are locked</h1>
+          <p>Submit a lost report first. Claims only appear when that report receives a valid match.</p>
+          <Link to="/report-lost" className="btn btn-primary">Submit lost report</Link>
+        </motion.section>
+      </motion.div>
+    );
+  }
+
+  if (!claimContext.unlocked) {
+    return (
+      <motion.div className="claim-page" initial="hidden" animate="show" variants={pageVariants}>
+        <motion.section className="claim-state" variants={itemVariants}>
+          <span className="claim-state__icon"><Radar size={18} /></span>
+          <h1>Matching is still in progress</h1>
+          <p>Your lost reports are active, but none has reached the confidence threshold for claiming yet.</p>
+          <Link to="/history" className="btn btn-secondary">Review reports</Link>
+        </motion.section>
+      </motion.div>
+    );
+  }
 
   return (
-    <div className="claim-page">
-      <div className="claim-page__header">
-        <h1>Claim Verification</h1>
-        <p>Complete all 5 steps to submit your ownership claim.</p>
-      </div>
+    <motion.div className="claim-page" initial="hidden" animate="show" variants={pageVariants}>
+      <motion.section className="claim-header" variants={itemVariants}>
+        <div>
+          <h1>Claims</h1>
+          <p>Review a matched item, confirm the evidence, and submit your claim package.</p>
+        </div>
+      </motion.section>
 
-      {/* Step Indicator */}
-      <div className="step-indicator">
-        {STEPS.map((s, i) => {
-          const Icon = s.icon;
-          const state = step > s.id ? 'done' : step === s.id ? 'active' : 'pending';
-          return (
-            <React.Fragment key={s.id}>
-              <div className={`step-dot step-dot--${state}`}>
-                <span className="step-dot__icon"><Icon size={14}/></span>
-                <span className="step-dot__label">{s.label}</span>
+      <motion.div className="claim-steps" variants={staggerContainer}>
+        {STEPS.map((label, index) => (
+          <motion.div key={label} className={`claim-step-pill ${index === step ? 'claim-step-pill--active' : ''}`} variants={itemVariants}>
+            <span>{index + 1}</span>
+            {label}
+          </motion.div>
+        ))}
+      </motion.div>
+
+      <motion.section className="claim-layout" variants={staggerContainer}>
+        <motion.aside className="claim-sidebar" variants={itemVariants}>
+          {claimContext.matchedReports.map((report) => (
+            <button
+              key={report.id}
+              type="button"
+              className={`claim-report-card ${selectedReport?.id === report.id ? 'claim-report-card--active' : ''}`}
+              onClick={() => selectMatch(report.id, report.matches?.[0]?.id)}
+            >
+              <strong>{report.title}</strong>
+              <span>{report.matches?.length || 0} matches ready</span>
+            </button>
+          ))}
+        </motion.aside>
+
+        <motion.article className="claim-panel" variants={itemVariants}>
+          {step === 0 && (
+            <div className="claim-panel__section">
+              <div className="claim-panel__header">
+                <h2>Select a matched item</h2>
+                <Link to={`/matches?reportId=${selectedReport?.id || ''}`} className="claim-link">View full list</Link>
               </div>
-              {i < STEPS.length - 1 && (
-                <div className={`step-connector ${step > s.id ? 'step-connector--done' : ''}`}/>
-              )}
-            </React.Fragment>
-          );
-        })}
-      </div>
 
-      {/* Step panels */}
-      <motion.div className="claim-card">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={step}
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
-            transition={{ duration: 0.3 }}
-          >
-            {step === 1 && (
-              <div className="claim-step">
-                <h2>Step 1 — Confirm Item Details</h2>
-                <p>Please confirm this is the item you lost.</p>
-                <div className="claim-item-preview">
-                  <CheckCircle2 size={20} className="claim-item-preview__icon"/>
-                  <div>
-                    <strong>{data.item}</strong>
-                    <p>Reported match from the campus database.</p>
+              <motion.div className="claim-match-list" variants={staggerContainer}>
+                {(selectedReport?.matches || []).map((match) => (
+                  <motion.button
+                    key={match.id}
+                    type="button"
+                    className={`claim-match-card ${selectedMatch?.id === match.id ? 'claim-match-card--active' : ''}`}
+                    onClick={() => selectMatch(selectedReport.id, match.id)}
+                    variants={itemVariants}
+                  >
+                    <div>
+                      <strong>{match.title}</strong>
+                      <p>{match.location || 'Location not provided'}</p>
+                    </div>
+                    <div className="claim-match-card__meta">
+                      <span className={`badge ${match.similarityScore >= 85 ? 'badge-green' : 'badge-orange'}`}>
+                        {match.similarityScore}%
+                      </span>
+                      <small>{getMatchLabel(match.similarityScore)}</small>
+                    </div>
+                  </motion.button>
+                ))}
+              </motion.div>
+            </div>
+          )}
+
+          {step === 1 && selectedMatch && (
+            <div className="claim-panel__section">
+              <div className="claim-panel__header">
+                <h2>Review the matched item</h2>
+              </div>
+
+              <div className="claim-review-card">
+                <div className="claim-review-card__media">
+                  {selectedMatch.imageUrl ? (
+                    <img src={resolveMediaUrl(selectedMatch.imageUrl)} alt={selectedMatch.title} />
+                  ) : (
+                    <div className="claim-review-card__placeholder">
+                      <ShieldCheck size={20} />
+                    </div>
+                  )}
+                </div>
+
+                <div className="claim-review-card__body">
+                  <span className={`badge ${selectedMatch.similarityScore >= 85 ? 'badge-green' : 'badge-orange'}`}>
+                    {selectedMatch.similarityScore}% {selectedMatch.similarityLabel}
+                  </span>
+                  <div className="claim-review-card__progress" aria-hidden="true">
+                    <span className="claim-review-card__progress-label">Match confidence</span>
+                    <div className="claim-review-card__progress-track">
+                      <span className="claim-review-card__progress-fill" style={{ width: `${selectedMatch.similarityScore}%` }} />
+                    </div>
+                  </div>
+                  <h3>{selectedMatch.title}</h3>
+                  <p>{selectedMatch.description || 'No description provided.'}</p>
+
+                  <div className="claim-detail-grid">
+                    <div>
+                      <span>Lost report</span>
+                      <strong>{selectedReport?.title || '—'}</strong>
+                    </div>
+                    <div>
+                      <span>Found location</span>
+                      <strong>{selectedMatch.location || '—'}</strong>
+                    </div>
+                    <div>
+                      <span>Found date</span>
+                      <strong>{formatDate(resolveItemDate(selectedMatch))}</strong>
+                    </div>
+                    <div>
+                      <span>Category</span>
+                      <strong>{selectedMatch.category || 'Other'}</strong>
+                    </div>
                   </div>
                 </div>
-                <label className="claim-confirm-label">
-                  <input type="checkbox" defaultChecked/>
-                  <span>Yes, this matches the item I reported as lost.</span>
-                </label>
               </div>
-            )}
-
-            {step === 2 && (
-              <div className="claim-step">
-                <h2>Step 2 — Enter College ID</h2>
-                <p>Your institutional ID is used to verify your identity.</p>
-                <div className="form-group">
-                  <label className="report-label"><CreditCard size={13}/> Student / Staff ID *</label>
-                  <input className="form-input" placeholder="e.g. CS2024001" value={data.collegeId} onChange={update('collegeId')} />
-                </div>
-              </div>
-            )}
-
-            {step === 3 && (
-              <div className="claim-step">
-                <h2>Step 3 — Enter Mobile Number</h2>
-                <p>We'll send a confirmation to this number.</p>
-                <div className="form-group">
-                  <label className="report-label"><Phone size={13}/> Mobile Number *</label>
-                  <input className="form-input" placeholder="+91 98765 43210" type="tel" value={data.mobile} onChange={update('mobile')} />
-                </div>
-              </div>
-            )}
-
-            {step === 4 && (
-              <div className="claim-step">
-                <h2>Step 4 — Ownership Questions</h2>
-                <p>Answer these to prove ownership.</p>
-                <div className="form-group">
-                  <label className="report-label">What is the serial number or unique identifier?</label>
-                  <input className="form-input" placeholder="e.g. C02XK1ZKJGH7" value={data.q1} onChange={update('q1')} />
-                </div>
-                <div className="form-group mt-4">
-                  <label className="report-label">Describe a unique mark, sticker, or damage on the item.</label>
-                  <textarea className="form-textarea" rows={2} placeholder="e.g. Blue sticker on top-left corner, small scratch near trackpad" value={data.q2} onChange={update('q2')} />
-                </div>
-              </div>
-            )}
-
-            {step === 5 && (
-              <div className="claim-step">
-                <h2>Step 5 — Review & Submit</h2>
-                <p>Review your information before submitting.</p>
-                <div className="claim-review">
-                  <div className="claim-review__row"><span>Item</span><strong>{data.item}</strong></div>
-                  <div className="claim-review__row"><span>College ID</span><strong>{data.collegeId || '—'}</strong></div>
-                  <div className="claim-review__row"><span>Mobile</span><strong>{data.mobile || '—'}</strong></div>
-                  <div className="claim-review__row"><span>Serial / ID</span><strong>{data.q1 || '—'}</strong></div>
-                  <div className="claim-review__row"><span>Description</span><strong>{data.q2 || '—'}</strong></div>
-                </div>
-              </div>
-            )}
-          </motion.div>
-        </AnimatePresence>
-
-        {/* Navigation */}
-        <div className="claim-nav">
-          {step > 1 && (
-            <button className="btn btn-ghost" onClick={back}>← Back</button>
+            </div>
           )}
-          <div style={{ flex: 1 }}/>
-          {step < 5 ? (
-            <button className="btn btn-primary" onClick={next}>
-              Continue <ChevronRight size={15}/>
-            </button>
-          ) : (
-            <button className="btn btn-primary" onClick={submit} disabled={loading}>
-              {loading ? <><span className="spinner"/> Submitting…</> : '✅ Submit Claim'}
-            </button>
+
+          {step === 2 && selectedMatch && (
+            <div className="claim-panel__section">
+              <div className="claim-panel__header">
+                <h2>Submit ownership details</h2>
+              </div>
+
+              <div className="claim-form">
+                <div className="form-group">
+                  <label>Serial number or unique identifier</label>
+                  <input
+                    className="form-input"
+                    value={data.serial}
+                    onChange={(event) => setData((current) => ({ ...current, serial: event.target.value }))}
+                    placeholder="Serial, sticker ID, or another proof point"
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label>Ownership details</label>
+                  <textarea
+                    className="form-textarea"
+                    rows={4}
+                    value={data.description}
+                    onChange={(event) => setData((current) => ({ ...current, description: event.target.value }))}
+                    placeholder="Describe marks, contents, or context only you would know"
+                  />
+                </div>
+              </div>
+            </div>
           )}
-        </div>
-      </motion.div>
-    </div>
+
+          {error && <div className="auth-alert">{error}</div>}
+
+          <div className="claim-actions">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => setStep((current) => Math.max(current - 1, 0))}
+              disabled={step === 0}
+            >
+              Back
+            </button>
+
+            {step < STEPS.length - 1 ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!canContinue}
+                onClick={() => setStep((current) => Math.min(current + 1, STEPS.length - 1))}
+              >
+                Continue <ArrowRight size={15} />
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary" disabled={!canContinue || submitting} onClick={submitClaim}>
+                {submitting ? 'Submitting…' : 'Submit claim'}
+              </button>
+            )}
+          </div>
+        </motion.article>
+      </motion.section>
+    </motion.div>
   );
 }

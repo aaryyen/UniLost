@@ -1,5 +1,9 @@
 import Item from '../models/Item.js';
-import path from 'path';
+import Claim from '../models/Claim.js';
+import User from '../models/User.js';
+import {
+  summarizeClaimOverview,
+} from '../utils/recoveryLogic.js';
 
 // ─── POST /api/items (protected, with image upload) ──────────────────────────
 export const createItem = async (req, res) => {
@@ -54,6 +58,126 @@ export const getAllItems = async (req, res) => {
   }
 };
 
+export const getMyItems = async (req, res) => {
+  try {
+    const { type, status, sort } = req.query;
+    const filter = { reportedBy: req.user._id };
+
+    if (type) filter.type = type;
+    if (status) filter.status = status;
+
+    const sortOption = sort === 'oldest' ? { createdAt: 1 } : { createdAt: -1 };
+
+    const items = await Item.find(filter)
+      .sort(sortOption)
+      .populate('reportedBy', 'name collegeId email mobile role');
+
+    return res.status(200).json({ success: true, count: items.length, items });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const getClaimOverview = async (req, res) => {
+  try {
+    const [lostReports, foundItems] = await Promise.all([
+      Item.find({ reportedBy: req.user._id, type: 'lost' })
+        .sort({ createdAt: -1 })
+        .populate('reportedBy', 'name collegeId role'),
+      Item.find({
+        type: 'found',
+        reportedBy: { $ne: req.user._id },
+        status: { $ne: 'claimed' },
+      })
+        .sort({ createdAt: -1 })
+        .populate('reportedBy', 'name collegeId role'),
+    ]);
+
+    const overview = summarizeClaimOverview(lostReports, foundItems, req.user._id);
+    return res.status(200).json({ success: true, ...overview });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const getContributorSummary = async (req, res) => {
+  try {
+    const [users, items, claims] = await Promise.all([
+      User.find({}).select('name email collegeId role'),
+      Item.find({})
+        .select('reportedBy type status')
+        .populate('reportedBy', 'name email collegeId role'),
+      Claim.find({}).select('userId status').populate('userId', 'name email collegeId role'),
+    ]);
+
+    const summaryMap = new Map();
+
+    const ensureEntry = (userLike) => {
+      const userId = String(userLike?._id || userLike?.id || '');
+      if (!userId) {
+        return null;
+      }
+
+      if (!summaryMap.has(userId)) {
+        summaryMap.set(userId, {
+          userId,
+          name: userLike?.name || 'Campus Member',
+          email: userLike?.email || '',
+          collegeId: userLike?.collegeId || '',
+          role: userLike?.role || 'user',
+          reportsSubmitted: 0,
+          lostReports: 0,
+          foundReports: 0,
+          itemsReturned: 0,
+          claimsCompleted: 0,
+          claimsSubmitted: 0,
+        });
+      }
+
+      return summaryMap.get(userId);
+    };
+
+    users.forEach((user) => {
+      ensureEntry(user);
+    });
+
+    items.forEach((item) => {
+      const entry = ensureEntry(item.reportedBy);
+      if (!entry) {
+        return;
+      }
+
+      entry.reportsSubmitted += 1;
+      if (item.type === 'lost') entry.lostReports += 1;
+      if (item.type === 'found') entry.foundReports += 1;
+      if (item.type === 'found' && ['claimed', 'returned'].includes(item.status)) {
+        entry.itemsReturned += 1;
+      }
+    });
+
+    claims.forEach((claim) => {
+      const entry = ensureEntry(claim.userId);
+      if (!entry) {
+        return;
+      }
+
+      entry.claimsSubmitted += 1;
+      if (claim.status === 'approved') {
+        entry.claimsCompleted += 1;
+      }
+    });
+
+    const contributors = [...summaryMap.values()].map((entry) => ({
+      ...entry,
+      campusCredits: (entry.foundReports * 15) + (entry.claimsCompleted * 25),
+    }));
+
+    return res.status(200).json({ success: true, count: contributors.length, contributors });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // ─── GET /api/items/:id ───────────────────────────────────────────────────────
 export const getItemById = async (req, res) => {
   try {
@@ -64,6 +188,14 @@ export const getItemById = async (req, res) => {
     if (!item) {
       return res.status(404).json({ success: false, message: 'Item not found' });
     }
+
+    const ownerId = String(item?.reportedBy?._id || item?.reportedBy?.id || '');
+    const userId = String(req.user?._id || '');
+
+    if (req.user.role !== 'admin' && ownerId !== userId) {
+      return res.status(403).json({ success: false, message: 'Access denied for this item' });
+    }
+
     return res.status(200).json({ success: true, item });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });

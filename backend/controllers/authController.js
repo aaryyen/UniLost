@@ -12,7 +12,7 @@ const signToken = (id) =>
 // ─── POST /api/auth/register ────────────────────────────────────────────────
 export const register = async (req, res) => {
   try {
-    const { name, collegeId, email, mobile, password, role } = req.body;
+    const { name, collegeId, email, mobile, password } = req.body;
 
     // Check for existing user
     const existingUser = await User.findOne({ $or: [{ email }, { collegeId }] });
@@ -26,7 +26,7 @@ export const register = async (req, res) => {
       });
     }
 
-    const user = await User.create({ name, collegeId, email, mobile, password, role });
+    const user = await User.create({ name, collegeId, email, mobile, password, role: 'user' });
     const token = signToken(user._id);
 
     return res.status(201).json({
@@ -96,6 +96,18 @@ export const getProfile = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
     return res.status(200).json({ success: true, user });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const getUsers = async (req, res) => {
+  try {
+    const users = await User.find({})
+      .sort({ createdAt: -1 })
+      .select('name email collegeId mobile role createdAt');
+
+    return res.status(200).json({ success: true, count: users.length, users });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }

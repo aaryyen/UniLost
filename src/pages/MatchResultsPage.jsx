@@ -1,125 +1,142 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { MapPin, Calendar, ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight, Inbox, Search } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import itemService from '../services/itemService';
-import { similarityColor, similarityGradient, similarityLabel, similarityBadgeClass } from '../utils/similarityColor';
-import { formatShort } from '../utils/formatDate';
+import {
+  getMatchLabel,
+  resolveItemDate,
+  selectClaimContext,
+} from '../services/experienceService';
+import { formatDate } from '../utils/formatDate';
+import { resolveMediaUrl } from '../utils/media';
 import './MatchResultsPage.css';
 
-function MatchCard({ match, index }) {
-  const [filled, setFilled] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setFilled(true), 300 + index * 200);
-    return () => clearTimeout(t);
-  }, [index]);
+const pageVariants = {
+  hidden: { opacity: 0, y: 10 },
+  show: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.3, staggerChildren: 0.05 },
+  },
+};
 
-  return (
-    <motion.div
-      className="match-card"
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: index * 0.12 }}
-    >
-      {/* Rank badge */}
-      <div className={`match-card__rank ${index === 0 ? 'match-card__rank--top' : ''}`}>
-        #{index + 1}
-      </div>
+const itemVariants = {
+  hidden: { opacity: 0, y: 10 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
+};
 
-      {/* Image */}
-      <div className="match-card__img">
-        {match.image
-          ? <img src={match.image} alt={match.title}/>
-          : <div className="match-card__img-placeholder">
-              <Sparkles size={28}/>
-            </div>
-        }
-      </div>
-
-      {/* Body */}
-      <div className="match-card__body">
-        <div className="match-card__top">
-          <h3 className="match-card__title">{match.title}</h3>
-          <span className={`badge ${similarityBadgeClass(match.similarityScore)}`}>
-            {similarityLabel(match.similarityScore)}
-          </span>
-        </div>
-
-        <p className="match-card__desc">{match.description}</p>
-
-        <div className="match-card__meta">
-          <span><MapPin size={13}/> {match.location}</span>
-          <span><Calendar size={13}/> {formatShort(match.date)}</span>
-        </div>
-
-        {/* Similarity bar */}
-        <div className="match-score">
-          <div className="match-score__label">
-            <span>AI Similarity Score</span>
-            <span className="match-score__pct" style={{ color: similarityColor(match.similarityScore) }}>
-              {match.similarityScore}%
-            </span>
-          </div>
-          <div className="progress-bar-track">
-            <div
-              className="progress-bar-fill"
-              style={{
-                width: filled ? `${match.similarityScore}%` : '0%',
-                background: similarityGradient(match.similarityScore),
-                transition: 'width 1.1s cubic-bezier(0.4,0,0.2,1)',
-              }}
-            />
-          </div>
-        </div>
-
-        <Link
-          to={`/claim?matchId=${match.id}`}
-          className="btn btn-primary w-full mt-4"
-          style={{ justifyContent: 'center' }}
-        >
-          Claim This Item <ArrowRight size={15}/>
-        </Link>
-      </div>
-    </motion.div>
-  );
-}
+const staggerContainer = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.05 } },
+};
 
 export default function MatchResultsPage() {
-  const [matches, setMatches] = useState([]);
+  const [searchParams] = useSearchParams();
+  const [claimOverview, setClaimOverview] = useState({
+    lostReports: [],
+    matchedReports: [],
+    unlocked: false,
+    hasLostReport: false,
+  });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    itemService.getMatches('current')
-      .then((r) => setMatches(r.matches))
+    itemService
+      .getClaimOverview()
+      .then((response) => setClaimOverview(response))
       .finally(() => setLoading(false));
   }, []);
 
+  const claimContext = useMemo(() => selectClaimContext({
+    lostReports: claimOverview.lostReports,
+    matchedReports: claimOverview.matchedReports,
+    selectedReportId: searchParams.get('reportId'),
+  }), [claimOverview, searchParams]);
+
+  const selectedReport = claimContext.selectedReport;
+  const matches = selectedReport?.matches || [];
+
   return (
-    <div className="matches-page">
-      <motion.div
-        className="matches-page__header"
-        initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
-      >
-        <div className="section-label"><Sparkles size={13}/> AI-Powered Results</div>
-        <h1>Potential Matches Found</h1>
-        <p>Our AI has ranked {matches.length} items by visual and descriptive similarity to your report.</p>
-      </motion.div>
+    <motion.div className="matches-page" initial="hidden" animate="show" variants={pageVariants}>
+      <motion.header className="matches-header" variants={itemVariants}>
+        <h1>Matches</h1>
+        <p>Review the strongest AI-assisted matches for your selected lost report.</p>
+      </motion.header>
 
       {loading ? (
-        <div className="matches-loading">
-          {[1,2,3].map(i => <div key={i} className="match-skeleton" />)}
-        </div>
+        <motion.div className="matches-empty" variants={itemVariants}>
+          <span className="matches-empty__icon"><Search size={18} /></span>
+          <h2>Loading matches</h2>
+        </motion.div>
+      ) : !claimContext.hasLostReport ? (
+        <motion.div className="matches-empty" variants={itemVariants}>
+          <span className="matches-empty__icon"><Inbox size={18} /></span>
+          <h2>No lost report yet</h2>
+          <p>Submit a lost report first so UniLost can start looking for likely matches.</p>
+          <Link to="/report-lost" className="btn btn-primary">Submit lost report</Link>
+        </motion.div>
+      ) : !selectedReport ? (
+        <motion.div className="matches-empty" variants={itemVariants}>
+          <span className="matches-empty__icon"><Inbox size={18} /></span>
+          <h2>No report selected</h2>
+          <p>Pick a report from the claim flow or history to view its matches.</p>
+        </motion.div>
       ) : matches.length === 0 ? (
-        <div className="matches-empty">
-          <Sparkles size={40}/>
-          <h3>No matches yet</h3>
-          <p>We'll notify you when a match is found.</p>
-        </div>
+        <motion.div className="matches-empty" variants={itemVariants}>
+          <span className="matches-empty__icon"><Search size={18} /></span>
+          <h2>No eligible matches</h2>
+          <p>This report is active, but nothing has reached the claim threshold yet.</p>
+          <Link to={`/claim?reportId=${selectedReport.id}`} className="btn btn-secondary">Open claims</Link>
+        </motion.div>
       ) : (
-        <div className="matches-grid">
-          {matches.map((m, i) => <MatchCard key={m.id} match={m} index={i}/>)}
-        </div>
+        <motion.section className="matches-list" variants={staggerContainer}>
+          {matches.map((match) => (
+            <motion.article key={match.id} className="match-card" variants={itemVariants}>
+              <div className="match-card__media">
+                {match.imageUrl ? (
+                  <img src={resolveMediaUrl(match.imageUrl)} alt={match.title} />
+                ) : (
+                  <div className="match-card__placeholder">{match.title?.slice(0, 1) || 'M'}</div>
+                )}
+              </div>
+
+              <div className="match-card__content">
+                <div className="match-card__header">
+                  <div>
+                    <strong>{match.title}</strong>
+                    <p>{match.location || 'Location not provided'}</p>
+                  </div>
+                  <span className={`badge ${match.similarityScore >= 85 ? 'badge-green' : 'badge-orange'}`}>
+                    {match.similarityScore}%
+                  </span>
+                </div>
+
+                <div className="match-card__progress" aria-hidden="true">
+                  <span className="match-card__progress-label">{getMatchLabel(match.similarityScore)}</span>
+                  <div className="match-card__progress-track">
+                    <span className="match-card__progress-fill" style={{ width: `${match.similarityScore}%` }} />
+                  </div>
+                </div>
+
+                <p className="match-card__description">{match.description || 'No description provided.'}</p>
+
+                <div className="match-card__meta">
+                  <span>{getMatchLabel(match.similarityScore)}</span>
+                  <span>{formatDate(resolveItemDate(match))}</span>
+                </div>
+
+                <Link
+                  to={`/claim?reportId=${selectedReport.id}&matchId=${match.id}`}
+                  className="btn btn-primary"
+                >
+                  Continue to claim <ArrowRight size={15} />
+                </Link>
+              </div>
+            </motion.article>
+          ))}
+        </motion.section>
       )}
-    </div>
+    </motion.div>
   );
 }

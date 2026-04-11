@@ -47,6 +47,11 @@ const authService = {
     const { data } = await api.get('/auth/profile');
     return { user: data.user };
   },
+
+  getUsers: async () => {
+    const { data } = await api.get('/auth/users');
+    return { users: data.users || [], count: data.count || 0 };
+  },
 };
 
 export default authService;

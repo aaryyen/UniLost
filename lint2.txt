@@ -1,0 +1,132 @@
+﻿
+> un@0.0.0 lint
+> eslint .
+
+
+C:\Users\aryan\Desktop\UniLost\backend\controllers\itemController.js
+  2:8  error  'path' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\backend\middleware\authMiddleware.js
+  34:12  error  'error' is defined but never used  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\backend\server.js
+  51:25  error  'next' is defined but never used  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\old_dash.jsx
+  1:1  error  Parsing error: Unexpected character '∩┐╜'
+
+C:\Users\aryan\Desktop\UniLost\old_dash_utf8.jsx
+  3:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\old_hist_utf8.jsx
+  2:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\old_history.jsx
+  1:1  error  Parsing error: Unexpected character '∩┐╜'
+
+C:\Users\aryan\Desktop\UniLost\src\components\Navbar.jsx
+   3:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u         no-unused-vars
+  11:28  error  'user' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\components\Sidebar.jsx
+   3:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+  46:37  error  'Icon' is defined but never used                                               no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\components\SplashScreen.jsx
+   2:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           no-unused-vars
+   8:10  error  Error: Cannot call impure function during render
+
+`Math.random` is an impure function. Calling an impure function can produce unstable results that update unpredictably when the component happens to re-render. (https://react.dev/reference/rules/components-and-hooks-must-be-pure#components-and-hooks-must-be-idempotent).
+
+   6 |   const particles = React.useMemo(() => {
+   7 |     return [...Array(6)].map(() => ({
+>  8 |       x: Math.random() * window.innerWidth,
+     |          ^^^^^^^^^^^^^ Cannot call impure function
+   9 |       y1: Math.random() * window.innerHeight,
+  10 |       y2: Math.random() * -100,
+  11 |       duration: 2 + Math.random() * 2,  react-hooks/purity
+   9:11  error  Error: Cannot call impure function during render
+
+`Math.random` is an impure function. Calling an impure function can produce unstable results that update unpredictably when the component happens to re-render. (https://react.dev/reference/rules/components-and-hooks-must-be-pure#components-and-hooks-must-be-idempotent).
+
+   7 |     return [...Array(6)].map(() => ({
+   8 |       x: Math.random() * window.innerWidth,
+>  9 |       y1: Math.random() * window.innerHeight,
+     |           ^^^^^^^^^^^^^ Cannot call impure function
+  10 |       y2: Math.random() * -100,
+  11 |       duration: 2 + Math.random() * 2,
+  12 |     }));                                  react-hooks/purity
+  10:11  error  Error: Cannot call impure function during render
+
+`Math.random` is an impure function. Calling an impure function can produce unstable results that update unpredictably when the component happens to re-render. (https://react.dev/reference/rules/components-and-hooks-must-be-pure#components-and-hooks-must-be-idempotent).
+
+   8 |       x: Math.random() * window.innerWidth,
+   9 |       y1: Math.random() * window.innerHeight,
+> 10 |       y2: Math.random() * -100,
+     |           ^^^^^^^^^^^^^ Cannot call impure function
+  11 |       duration: 2 + Math.random() * 2,
+  12 |     }));
+  13 |   }, []);                                                              react-hooks/purity
+  11:21  error  Error: Cannot call impure function during render
+
+`Math.random` is an impure function. Calling an impure function can produce unstable results that update unpredictably when the component happens to re-render. (https://react.dev/reference/rules/components-and-hooks-must-be-pure#components-and-hooks-must-be-idempotent).
+
+   9 |       y1: Math.random() * window.innerHeight,
+  10 |       y2: Math.random() * -100,
+> 11 |       duration: 2 + Math.random() * 2,
+     |                     ^^^^^^^^^^^^^ Cannot call impure function
+  12 |     }));
+  13 |   }, []);
+  14 |                                                                                                react-hooks/purity
+
+C:\Users\aryan\Desktop\UniLost\src\context\AuthContext.jsx
+   1:54  error    'useEffect' is defined but never used. Allowed unused vars must match /^[A-Z_]/u                         no-unused-vars
+  20:19  error    'setLoading' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u               no-unused-vars
+  70:1   warning  Unused eslint-disable directive (no problems were reported from 'react-refresh/only-export-components')
+
+C:\Users\aryan\Desktop\UniLost\src\pages\AdminPage.jsx
+  2:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\AnalyticsPage.jsx
+  2:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u              no-unused-vars
+  4:10  error  'similarityGradient' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\ClaimVerificationPage.jsx
+  2:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\DashboardPage.jsx
+   3:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u               no-unused-vars
+  20:7   error  'statusIcon' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+  39:9   error  'start' is assigned a value but never used. Allowed unused vars must match /^[A-Z_]/u       no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\HistoryPage.jsx
+  2:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\LandingPage.jsx
+  3:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\LoginPage.jsx
+  3:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\MatchResultsPage.jsx
+  3:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\ProfilePage.jsx
+  2:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\ReportFoundPage.jsx
+  3:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\ReportLostPage.jsx
+  3:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\pages\SignupPage.jsx
+   3:10  error  'motion' is defined but never used. Allowed unused vars must match /^[A-Z_]/u  no-unused-vars
+  11:50  error  'Icon' is defined but never used                                               no-unused-vars
+
+C:\Users\aryan\Desktop\UniLost\src\services\itemService.js
+  36:22  error  'itemId' is defined but never used  no-unused-vars
+
+Γ£û 36 problems (35 errors, 1 warning)
+  0 errors and 1 warning potentially fixable with the `--fix` option.
+
