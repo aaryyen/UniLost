@@ -2,9 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, FileText, Inbox, Search, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import claimService from '../services/claimService';
 import itemService from '../services/itemService';
-import { resolveItemDate } from '../services/experienceService';
+import {
+  findClaimForMatch,
+  getClaimStatusMeta,
+  indexClaimsByMatch,
+  normalizeUserId,
+  resolveItemDate,
+} from '../services/experienceService';
 import { timeAgo } from '../utils/formatDate';
 import './DashboardPage.css';
 
@@ -33,7 +40,7 @@ function buildRecentActivity(items, claims) {
     title: item.title || 'Untitled report',
     detail: `${item.type === 'lost' ? 'Lost report' : 'Found report'} • ${item.status || 'open'}`,
     date: resolveItemDate(item),
-    href: item.type === 'lost' ? `/claim?reportId=${item._id || item.id}` : `/history?itemId=${item._id || item.id}`,
+    href: item.type === 'lost' ? `/claim?lostReportId=${item._id || item.id}` : `/history?itemId=${item._id || item.id}`,
   }));
 
   const claimRows = claims.map((claim) => ({
@@ -50,6 +57,7 @@ function buildRecentActivity(items, claims) {
 }
 
 export default function DashboardPage() {
+  const { user } = useAuth();
   const [items, setItems] = useState([]);
   const [claims, setClaims] = useState([]);
   const [claimOverview, setClaimOverview] = useState({
@@ -63,7 +71,7 @@ export default function DashboardPage() {
   useEffect(() => {
     Promise.all([
       itemService.getMyItems().catch(() => ({ items: [] })),
-      claimService.getMyClaims().catch(() => ({ claims: [] })),
+      claimService.getMyClaims({ userId: normalizeUserId(user) }).catch(() => ({ claims: [] })),
       itemService.getClaimOverview().catch(() => ({
         lostReports: [],
         matchedReports: [],
@@ -75,23 +83,54 @@ export default function DashboardPage() {
         setItems(itemsResponse.items || []);
         setClaims(claimsResponse.claims || []);
         setClaimOverview(overviewResponse);
+        console.log('[Dashboard] Claims fetched:', claimsResponse.claims || []);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [user]);
 
-  const matchedCount = claimOverview.matchedReports.reduce(
+  const claimIndex = useMemo(() => indexClaimsByMatch(claims), [claims]);
+
+  const mappedReports = useMemo(() => (
+    (claimOverview.matchedReports || []).map((report) => ({
+      ...report,
+      matches: (report.matches || []).map((match) => ({
+        ...match,
+        existingClaim: findClaimForMatch(claimIndex, report.id, match.id),
+      })),
+    }))
+  ), [claimIndex, claimOverview.matchedReports]);
+
+  useEffect(() => {
+    console.log(
+      '[Dashboard] Match -> claim mapping:',
+      mappedReports.map((report) => ({
+        lostReportId: report.id,
+        matches: (report.matches || []).map((match) => ({
+          foundReportId: match.id,
+          claimId: match.existingClaim?.id || null,
+          status: match.existingClaim?.status || null,
+        })),
+      })),
+    );
+  }, [mappedReports]);
+
+  const matchedCount = mappedReports.reduce(
     (total, report) => total + (report.matches?.length || 0),
     0,
   );
+  const pendingCount = claims.filter((claim) => claim.status === 'pending').length;
 
   const stats = [
     { label: 'Reports', value: (items || []).length, icon: FileText },
     { label: 'Matches', value: matchedCount, icon: Search },
     { label: 'Claims', value: (claims || []).length, icon: ShieldCheck },
+    { label: 'Pending', value: pendingCount, icon: ShieldCheck },
   ];
 
-  const topReport = claimOverview.matchedReports[0] || null;
+  const topReport = mappedReports[0] || null;
   const topMatch = topReport?.matches?.[0] || null;
+  const topClaim = topMatch?.existingClaim || null;
+  const topClaimMeta = topClaim ? getClaimStatusMeta(topClaim.status) : null;
   const recentActivity = useMemo(() => buildRecentActivity(items, claims), [claims, items]);
 
   return (
@@ -120,7 +159,9 @@ export default function DashboardPage() {
               <span className="dashboard-panel__eyebrow">Claim access</span>
               <h2>What should you do next?</h2>
             </div>
-            {claimOverview.unlocked ? (
+            {topClaimMeta ? (
+              <span className={`badge ${topClaimMeta.badgeClass}`}>{topClaimMeta.label}</span>
+            ) : claimOverview.unlocked ? (
               <span className="badge badge-green">Match ready</span>
             ) : claimOverview.hasLostReport ? (
               <span className="badge badge-orange">Scanning</span>
@@ -160,15 +201,19 @@ export default function DashboardPage() {
 
               <div className="dashboard-callout__copy">
                 <strong>{topReport.title}</strong>
-                <p>A verified match is ready for review. Continue to the claim flow to inspect the item and submit proof.</p>
+                <p>
+                  {topClaimMeta
+                    ? topClaimMeta.description
+                    : 'A verified match is ready for review. Continue to the claim flow to inspect the item and submit proof.'}
+                </p>
               </div>
 
               <div className="dashboard-callout__actions">
                 <Link
-                  to={`/claim?reportId=${topReport.id}&matchId=${topMatch.id}`}
-                  className="btn btn-primary"
+                  to={`/claim?lostReportId=${topReport.id}&foundReportId=${topMatch.id}`}
+                  className={topClaimMeta ? 'btn btn-secondary' : 'btn btn-primary'}
                 >
-                  Review claim
+                  {topClaimMeta ? topClaimMeta.label : 'Review claim'}
                 </Link>
                 <Link to={`/matches?reportId=${topReport.id}`} className="btn btn-secondary">
                   View all matches

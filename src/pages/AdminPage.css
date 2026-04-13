@@ -100,6 +100,47 @@
   gap: 8px;
 }
 
+.accept-btn,
+.reject-btn,
+.accepted-btn,
+.rejected-btn {
+  border: 0;
+  border-radius: 6px;
+  color: #fff;
+  cursor: pointer;
+  min-width: 84px;
+  padding: 6px 12px;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.accept-btn {
+  background-color: #22c55e;
+}
+
+.accept-btn:hover {
+  background-color: #16a34a;
+}
+
+.reject-btn {
+  background-color: #ef4444;
+}
+
+.reject-btn:hover {
+  background-color: #dc2626;
+}
+
+.accepted-btn {
+  background-color: #16a34a;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.rejected-btn {
+  background-color: #dc2626;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
 @media (max-width: 900px) {
   .admin-summary,
   .admin-grid {

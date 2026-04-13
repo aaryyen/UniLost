@@ -51,7 +51,7 @@ export default function MatchResultsPage() {
   const claimContext = useMemo(() => selectClaimContext({
     lostReports: claimOverview.lostReports,
     matchedReports: claimOverview.matchedReports,
-    selectedReportId: searchParams.get('reportId'),
+    selectedReportId: searchParams.get('lostReportId') || searchParams.get('reportId'),
   }), [claimOverview, searchParams]);
 
   const selectedReport = claimContext.selectedReport;
@@ -87,7 +87,7 @@ export default function MatchResultsPage() {
           <span className="matches-empty__icon"><Search size={18} /></span>
           <h2>No eligible matches</h2>
           <p>This report is active, but nothing has reached the claim threshold yet.</p>
-          <Link to={`/claim?reportId=${selectedReport.id}`} className="btn btn-secondary">Open claims</Link>
+          <Link to={`/claim?lostReportId=${selectedReport.id}`} className="btn btn-secondary">Open claims</Link>
         </motion.div>
       ) : (
         <motion.section className="matches-list" variants={staggerContainer}>
@@ -127,7 +127,7 @@ export default function MatchResultsPage() {
                 </div>
 
                 <Link
-                  to={`/claim?reportId=${selectedReport.id}&matchId=${match.id}`}
+                  to={`/claim?lostReportId=${selectedReport.id}&foundReportId=${match.id}`}
                   className="btn btn-primary"
                 >
                   Continue to claim <ArrowRight size={15} />

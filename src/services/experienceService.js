@@ -42,6 +42,14 @@ export function normalizeUserId(user) {
   return user?._id || user?.id || null;
 }
 
+export function normalizeEntityId(value) {
+  if (!value) {
+    return '';
+  }
+
+  return String(value?._id || value?.id || value);
+}
+
 function normalizeText(value = '') {
   return String(value)
     .toLowerCase()
@@ -170,14 +178,19 @@ export function buildUserStats({ items = [], claims = [], userId }) {
     return String(ownerId) === String(userId);
   });
   const scopedClaims = claims.filter((claim) => {
-    const claimUserId = claim?.userId?._id || claim?.userId?.id || claim?.userId;
+    const claimUserId = claim?.claimerId?._id
+      || claim?.claimerId?.id
+      || claim?.claimerId
+      || claim?.userId?._id
+      || claim?.userId?.id
+      || claim?.userId;
     return !claimUserId || String(claimUserId) === String(userId);
   });
 
   const lostReports = ((scopedItems || []).filter((item) => item.type === 'lost') || []).length;
   const foundReports = ((scopedItems || []).filter((item) => item.type === 'found') || []).length;
   const itemsReturned = ((scopedItems || []).filter((item) => item.type === 'found' && ['claimed', 'returned'].includes(item.status)) || []).length;
-  const claimsCompleted = ((scopedClaims || []).filter((claim) => claim.status === 'approved') || []).length;
+  const claimsCompleted = ((scopedClaims || []).filter((claim) => claim.status === 'completed') || []).length;
 
   return {
     reportsSubmitted: (scopedItems || []).length,
@@ -254,6 +267,65 @@ export function selectClaimContext({
     hasLostReport: (safeLostReports || []).length > 0,
     unlocked: (safeMatchedReports || []).length > 0,
   };
+}
+
+export function buildClaimMatchKey(lostReportId, foundReportId) {
+  const lostId = normalizeEntityId(lostReportId);
+  const foundId = normalizeEntityId(foundReportId);
+
+  if (!lostId || !foundId) {
+    return '';
+  }
+
+  return `${lostId}::${foundId}`;
+}
+
+export function indexClaimsByMatch(claims = []) {
+  return claims.reduce((index, claim) => {
+    const key = buildClaimMatchKey(claim?.lostReportId, claim?.foundReportId);
+    if (key) {
+      index.set(key, claim);
+    }
+    return index;
+  }, new Map());
+}
+
+export function findClaimForMatch(claimIndex, lostReportId, foundReportId) {
+  if (!(claimIndex instanceof Map)) {
+    return null;
+  }
+
+  return claimIndex.get(buildClaimMatchKey(lostReportId, foundReportId)) || null;
+}
+
+export function getClaimStatusMeta(status = 'pending') {
+  switch (status) {
+    case 'accepted':
+      return {
+        label: 'Claim accepted',
+        badgeClass: 'badge-green',
+        description: 'Your claim has been accepted. Contact details are now shared in the claim flow.',
+      };
+    case 'completed':
+      return {
+        label: 'Item received',
+        badgeClass: 'badge-blue',
+        description: 'This claim is complete and the item has been marked as received.',
+      };
+    case 'rejected':
+      return {
+        label: 'Rejected',
+        badgeClass: 'badge-red',
+        description: 'This claim was rejected. Review the details and wait for a new match if needed.',
+      };
+    case 'pending':
+    default:
+      return {
+        label: 'Claim pending',
+        badgeClass: 'badge-yellow',
+        description: 'Your claim has already been submitted and is waiting for review.',
+      };
+  }
 }
 
 export function getOpenPathForItem(item) {

@@ -340,6 +340,11 @@ p {
   color: var(--success);
 }
 
+.badge-yellow {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
 .badge-orange {
   background: var(--warning-soft);
   color: var(--warning);

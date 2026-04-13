@@ -320,9 +320,16 @@
   font-size: 16px;
 }
 
+.report-success__status {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
 .report-success__empty {
   margin: 0;
   color: var(--text-muted);
+  line-height: 1.6;
 }
 
 .report-success__match-list {
@@ -364,11 +371,32 @@
 .report-success__match-copy {
   display: grid;
   gap: 4px;
+  min-width: 0;
+}
+
+.report-success__match-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .report-success__match-copy strong {
   color: var(--text-strong);
   font-size: 14px;
+}
+
+.report-success__best-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent-strong) 26%, var(--border-soft));
+  background: color-mix(in srgb, var(--accent-strong) 14%, transparent);
+  color: var(--text-strong);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .report-success__match-copy span {
@@ -391,6 +419,42 @@
   font-size: 12px;
   font-weight: 700;
   border: 1px solid transparent;
+}
+
+.report-success__match-metrics {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+}
+
+.report-success__confidence-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.report-success__confidence-badge--strong {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: #8ae9b0;
+  border-color: color-mix(in srgb, var(--success) 30%, transparent);
+}
+
+.report-success__confidence-badge--medium {
+  background: color-mix(in srgb, #f5b942 16%, transparent);
+  color: #f5c96a;
+  border-color: color-mix(in srgb, #f5b942 30%, transparent);
+}
+
+.report-success__confidence-badge--weak {
+  background: color-mix(in srgb, var(--surface-strong) 38%, transparent);
+  color: var(--text-muted);
+  border-color: color-mix(in srgb, var(--border-strong) 60%, transparent);
 }
 
 .report-success__match-score--strong {
@@ -463,5 +527,9 @@
   .report-success__match-meta {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .report-success__match-metrics {
+    justify-items: start;
   }
 }

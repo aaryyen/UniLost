@@ -1,16 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { MapPin, Menu, X } from 'lucide-react';
+import { Bell, MapPin, Menu, X } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import api from '../services/api';
 import './Navbar.css';
 
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [showDropdown, setShowDropdown] = useState(false);
   const { isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const notificationRef = useRef(null);
 
   const navLinks = useMemo(() => ([
     { label: 'Home', type: 'route', to: '/' },
@@ -24,6 +28,44 @@ export default function Navbar() {
     window.addEventListener('scroll', onScroll);
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setNotifications([]);
+      setShowDropdown(false);
+      return undefined;
+    }
+
+    const fetchNotifications = async () => {
+      try {
+        const res = await api.get('/notifications');
+        const data = res.data.data || res.data.notifications || res.data;
+        setNotifications(Array.isArray(data) ? data : []);
+      } catch (err) {
+        console.error('Failed to fetch notifications', err);
+      }
+    };
+
+    fetchNotifications();
+    const intervalId = window.setInterval(fetchNotifications, 45000);
+
+    return () => window.clearInterval(intervalId);
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!showDropdown) {
+      return undefined;
+    }
+
+    const handleClickOutside = (event) => {
+      if (notificationRef.current && !notificationRef.current.contains(event.target)) {
+        setShowDropdown(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showDropdown]);
 
   useEffect(() => {
     if (location.pathname === '/' && location.hash) {
@@ -58,6 +100,7 @@ export default function Navbar() {
 
   const handleLogout = async () => {
     setMobileOpen(false);
+    setShowDropdown(false);
     await logout();
     navigate('/');
   };
@@ -65,6 +108,26 @@ export default function Navbar() {
   const handleRoute = (to) => {
     setMobileOpen(false);
     navigate(to);
+  };
+
+  const toggleDropdown = () => {
+    setShowDropdown((current) => !current);
+  };
+
+  const unreadCount = notifications.filter((notification) => !notification.isRead).length;
+
+  const handleNotificationClick = async (notification) => {
+    try {
+      await api.patch(`/notifications/${notification._id}/read`);
+
+      setNotifications((current) =>
+        current.map((entry) =>
+          entry._id === notification._id ? { ...entry, isRead: true } : entry
+        )
+      );
+    } catch (err) {
+      console.error('Failed to mark as read', err);
+    }
   };
 
   return (
@@ -104,6 +167,47 @@ export default function Navbar() {
         <div className="navbar__actions">
           {isAuthenticated ? (
             <>
+              <div className="notification-shell" ref={notificationRef}>
+                <button
+                  type="button"
+                  className="notification-icon"
+                  onClick={toggleDropdown}
+                  aria-label="Toggle notifications"
+                  aria-expanded={showDropdown}
+                >
+                  <Bell size={18} />
+                  {unreadCount > 0 && (
+                    <span className="badge">{unreadCount}</span>
+                  )}
+                </button>
+
+                {showDropdown && (
+                  <div className="notification-dropdown">
+                    {notifications.length === 0 ? (
+                      <p className="notification-empty">No notifications</p>
+                    ) : (
+                      notifications.map((notification) => (
+                        <div
+                          key={notification._id}
+                          className={`notification-item ${!notification.isRead ? 'unread' : ''}`}
+                          onClick={() => handleNotificationClick(notification)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              handleNotificationClick(notification);
+                            }
+                          }}
+                          role="button"
+                          tabIndex={0}
+                        >
+                          <p>{notification.message}</p>
+                          <small>{new Date(notification.createdAt).toLocaleString()}</small>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
               <Link to="/dashboard" className="btn btn-ghost btn-sm">Dashboard</Link>
               <button type="button" onClick={handleLogout} className="btn btn-secondary btn-sm">Sign Out</button>
             </>

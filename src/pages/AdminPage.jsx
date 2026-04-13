@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import authService from '../services/authService';
 import claimService from '../services/claimService';
 import itemService from '../services/itemService';
-import { formatDate } from '../utils/formatDate';
 import './AdminPage.css';
 
 const pageVariants = {
@@ -39,10 +38,31 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const fetchAdminClaims = async () => {
+      const token = localStorage.getItem('unilost_token');
+      console.log('TOKEN:', token);
+
+      const res = await fetch('http://localhost:5000/api/claims', {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const data = await res.json();
+      console.log('RAW API RESPONSE:', data);
+      console.log('CLAIMS RESPONSE:', data);
+
+      return {
+        claims: Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [],
+        count: Array.isArray(data.data) ? data.data.length : 0,
+      };
+    };
+
     Promise.all([
       authService.getUsers().catch(() => ({ users: [] })),
       itemService.getAllItems().catch(() => ({ items: [] })),
-      claimService.getAllClaims().catch(() => ({ claims: [] })),
+      fetchAdminClaims().catch(() => ({ claims: [] })),
     ])
       .then(([usersResponse, itemsResponse, claimsResponse]) => {
         setUsers(usersResponse.users || []);
@@ -54,18 +74,19 @@ export default function AdminPage() {
 
   const collections = useMemo(() => splitItems(items), [items]);
 
-  const handleClaimUpdate = async (claimId, action) => {
-    if (action === 'approve') {
-      await claimService.approveClaim(claimId);
-      setClaims((current) => current.map((claim) => (
-        (claim._id || claim.id) === claimId ? { ...claim, status: 'approved' } : claim
-      )));
-      return;
-    }
+  const handleAccept = async (claimId) => {
+    console.log('ACCEPTING CLAIM ID:', claimId);
+    await claimService.approveClaim(claimId);
+    setClaims((current) => current.map((claim) => (
+      (claim.id || claim._id) === claimId ? { ...claim, status: 'accepted' } : claim
+    )));
+  };
 
+  const handleReject = async (claimId) => {
+    console.log('REJECTING CLAIM ID:', claimId);
     await claimService.rejectClaim(claimId);
     setClaims((current) => current.map((claim) => (
-      (claim._id || claim.id) === claimId ? { ...claim, status: 'rejected' } : claim
+      (claim.id || claim._id) === claimId ? { ...claim, status: 'rejected' } : claim
     )));
   };
 
@@ -79,19 +100,19 @@ export default function AdminPage() {
       <motion.section className="admin-summary" variants={staggerContainer}>
         <motion.div className="admin-summary__card" variants={itemVariants}>
           <span>Users</span>
-          <strong>{loading ? '—' : (users || []).length}</strong>
+          <strong>{loading ? 'â€”' : (users || []).length}</strong>
         </motion.div>
         <motion.div className="admin-summary__card" variants={itemVariants}>
           <span>Lost items</span>
-          <strong>{loading ? '—' : (collections.lost || []).length}</strong>
+          <strong>{loading ? 'â€”' : (collections.lost || []).length}</strong>
         </motion.div>
         <motion.div className="admin-summary__card" variants={itemVariants}>
           <span>Found items</span>
-          <strong>{loading ? '—' : (collections.found || []).length}</strong>
+          <strong>{loading ? 'â€”' : (collections.found || []).length}</strong>
         </motion.div>
         <motion.div className="admin-summary__card" variants={itemVariants}>
           <span>Pending claims</span>
-          <strong>{loading ? '—' : ((claims || []).filter((claim) => claim.status === 'pending') || []).length}</strong>
+          <strong>{loading ? 'â€”' : ((claims || []).filter((claim) => claim.status === 'pending') || []).length}</strong>
         </motion.div>
       </motion.section>
 
@@ -112,32 +133,46 @@ export default function AdminPage() {
               </tr>
             </thead>
             <tbody>
-              {claims.map((claim) => {
-                const claimId = claim._id || claim.id;
-                return (
-                  <tr key={claimId}>
-                    <td>{claim.itemId?.title || '—'}</td>
-                    <td>{claim.userId?.name || '—'}</td>
-                    <td>{claim.reportId?.title || '—'}</td>
-                    <td><span className="badge badge-gray">{claim.status}</span></td>
-                    <td>{formatDate(claim.createdAt)}</td>
-                    <td>
-                      {claim.status === 'pending' ? (
-                        <div className="admin-actions">
-                          <button type="button" className="btn btn-primary btn-sm" onClick={() => handleClaimUpdate(claimId, 'approve')}>
-                            Approve
-                          </button>
-                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleClaimUpdate(claimId, 'reject')}>
-                            Reject
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="admin-muted">Resolved</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+              {console.log('TABLE CLAIMS STATE:', claims, typeof claims, Array.isArray(claims))}
+              {claims.map((claim) => (
+                <tr key={claim.id || claim._id}>
+                  <td>{claim.lostReportId?.title}</td>
+                  <td>{claim.claimerId?.name}</td>
+                  <td>{claim.custodyType}</td>
+                  <td>{claim.status}</td>
+                  <td>{new Date(claim.submittedAt).toLocaleDateString()}</td>
+                  <td>
+                    {claim.status === 'pending' && (
+                      <div className="admin-actions">
+                        <button
+                          type="button"
+                          onClick={() => handleAccept(claim.id)}
+                          className="accept-btn"
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReject(claim.id)}
+                          className="reject-btn"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                    {claim.status === 'accepted' && (
+                      <button type="button" className="accepted-btn" disabled>
+                        Accepted
+                      </button>
+                    )}
+                    {claim.status === 'rejected' && (
+                      <button type="button" className="rejected-btn" disabled>
+                        Rejected
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -162,7 +197,7 @@ export default function AdminPage() {
                 {collections.lost.map((item) => (
                   <tr key={item._id || item.id}>
                     <td>{item.title}</td>
-                    <td>{item.reportedBy?.name || '—'}</td>
+                    <td>{item.reportedBy?.name || 'â€”'}</td>
                     <td>{item.category}</td>
                     <td>{item.status}</td>
                   </tr>
@@ -190,7 +225,7 @@ export default function AdminPage() {
                 {collections.found.map((item) => (
                   <tr key={item._id || item.id}>
                     <td>{item.title}</td>
-                    <td>{item.reportedBy?.name || '—'}</td>
+                    <td>{item.reportedBy?.name || 'â€”'}</td>
                     <td>{item.category}</td>
                     <td>{item.status}</td>
                   </tr>
@@ -231,3 +266,4 @@ export default function AdminPage() {
     </motion.div>
   );
 }
+

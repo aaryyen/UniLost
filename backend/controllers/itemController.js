@@ -1,5 +1,7 @@
 import Item from '../models/Item.js';
 import Claim from '../models/Claim.js';
+import LostReport from '../models/LostReport.js';
+import FoundReport from '../models/FoundReport.js';
 import User from '../models/User.js';
 import { analyzeImage } from '../services/aiService.js';
 import {
@@ -14,7 +16,6 @@ import {
 export const createItem = async (req, res) => {
   try {
     const { title, description, category, location, date, type } = req.body;
-    let matchedItems = [];
 
     // Build the image URL if a file was uploaded
     let imageUrl = null;
@@ -22,10 +23,6 @@ export const createItem = async (req, res) => {
       // Serve as a static path frontend can append to base URL
       imageUrl = `/uploads/${req.file.filename}`;
     }
-
-    const aiData = req.file?.path
-      ? await analyzeImage(req.file.path, description)
-      : null;
 
     const itemPayload = {
       title,
@@ -38,50 +35,52 @@ export const createItem = async (req, res) => {
       reportedBy: req.user._id,
     };
 
-    if (aiData?.caption) {
-      itemPayload.ai_caption = aiData.caption;
-    }
-
-    if (aiData?.embedding?.length) {
-      itemPayload.ai_embedding = normalizeEmbedding(aiData.embedding) || [];
-    }
-
-    if (itemPayload.ai_embedding.length > 0) {
-      const existingItems = await Item.find({
-        ai_embedding: { $exists: true, $ne: [] },
-      })
-        .select(
-          'title description category location date imageUrl ai_caption ai_embedding type reportedBy status createdAt updatedAt'
-        )
-        .populate('reportedBy', 'name collegeId')
-        .lean();
-
-      matchedItems = findTopSimilarItems(itemPayload.ai_embedding, existingItems, {
-        threshold: 0.75,
-        limit: 5,
-      });
-
-      if (matchedItems.length > 0) {
-        console.log(
-          '[AI Matching] Similar items for new upload:',
-          matchedItems.map((match) => ({
-            itemId: String(match._id || match.id || ''),
-            similarityScore: match.similarityScore,
-            title: match.title,
-            type: match.type,
-          }))
-        );
-      }
-    }
-
     const item = await Item.create(itemPayload);
 
-    return res.status(201).json({
+    const reportPayload = {
+      userId: req.user._id,
+      title,
+      description,
+      category,
+      imageUrl,
+      location,
+      date,
+    };
+
+    let report = null;
+    if (type === 'lost') {
+      report = await LostReport.create(reportPayload);
+      console.log('Saved lost report:', report._id);
+    } else if (type === 'found') {
+      report = await FoundReport.create({
+        ...reportPayload,
+        custodyType: req.body.custodyType || 'finder',
+      });
+      console.log('Saved found report:', report._id);
+    }
+
+    res.status(201).json({
       success: true,
       message: 'Item reported successfully',
       item,
-      matchedItems,
+      report,
+      matchedItems: [],
     });
+
+    // Fire-and-forget AI enhancement/matching so the request stays fast.
+    const itemId = item?._id || item?.id;
+    const imagePath = req.file?.path;
+    const safeDescription = description || '';
+
+    setTimeout(() => {
+      void runAiEnhancementAndMatching({
+        itemId,
+        imagePath,
+        description: safeDescription,
+      });
+    }, 0);
+
+    return;
   } catch (error) {
     if (error.name === 'ValidationError') {
       const messages = Object.values(error.errors).map((e) => e.message);
@@ -90,6 +89,72 @@ export const createItem = async (req, res) => {
     return res.status(500).json({ success: false, message: error.message });
   }
 };
+
+async function runAiEnhancementAndMatching({ itemId, imagePath, description }) {
+  if (!itemId || !imagePath) {
+    return;
+  }
+
+  try {
+    const aiData = await analyzeImage(imagePath, description);
+    if (!aiData) {
+      return;
+    }
+
+    const updates = {};
+
+    if (aiData.caption) {
+      updates.ai_caption = aiData.caption;
+    }
+
+    if (aiData.embedding?.length) {
+      const normalized = normalizeEmbedding(aiData.embedding);
+      if (normalized?.length) {
+        updates.ai_embedding = normalized;
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return;
+    }
+
+    await Item.findByIdAndUpdate(itemId, updates);
+
+    if (!updates.ai_embedding?.length) {
+      return;
+    }
+
+    const existingItems = await Item.find({
+      _id: { $ne: itemId },
+      ai_embedding: { $exists: true, $ne: [] },
+    })
+      .select(
+        'title description category location date imageUrl ai_caption ai_embedding type reportedBy status createdAt updatedAt'
+      )
+      .populate('reportedBy', 'name collegeId')
+      .lean();
+
+    const matchedItems = findTopSimilarItems(updates.ai_embedding, existingItems, {
+      threshold: 0.75,
+      limit: 5,
+      excludeId: itemId,
+    });
+
+    if (matchedItems.length > 0) {
+      console.log(
+        '[AI Matching] Similar items for new upload (async):',
+        matchedItems.map((match) => ({
+          itemId: String(match._id || match.id || ''),
+          similarityScore: match.similarityScore,
+          title: match.title,
+          type: match.type,
+        }))
+      );
+    }
+  } catch (error) {
+    console.error('[AI Matching] Async job failed:', error?.message || error);
+  }
+}
 
 // ─── GET /api/items ───────────────────────────────────────────────────────────
 export const getAllItems = async (req, res) => {
@@ -133,20 +198,19 @@ export const getMyItems = async (req, res) => {
 
 export const getClaimOverview = async (req, res) => {
   try {
-    const [lostReports, foundItems] = await Promise.all([
-      Item.find({ reportedBy: req.user._id, type: 'lost' })
+    const [lostReports, foundReports] = await Promise.all([
+      LostReport.find({ userId: req.user._id, status: 'active' })
         .sort({ createdAt: -1 })
-        .populate('reportedBy', 'name collegeId role'),
-      Item.find({
-        type: 'found',
-        reportedBy: { $ne: req.user._id },
-        status: { $ne: 'claimed' },
+        .populate('userId', 'name collegeId role'),
+      FoundReport.find({
+        userId: { $ne: req.user._id },
+        status: 'active',
       })
         .sort({ createdAt: -1 })
-        .populate('reportedBy', 'name collegeId role'),
+        .populate('userId', 'name collegeId role'),
     ]);
 
-    const overview = summarizeClaimOverview(lostReports, foundItems, req.user._id);
+    const overview = summarizeClaimOverview(lostReports, foundReports, req.user._id);
     return res.status(200).json({ success: true, ...overview });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });

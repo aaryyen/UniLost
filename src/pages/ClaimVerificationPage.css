@@ -129,6 +129,19 @@
   gap: 20px;
 }
 
+.claim-status-card {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+}
+
+.claim-status-card strong {
+  color: var(--text-strong);
+}
+
 .claim-panel__header {
   display: flex;
   align-items: flex-start;

@@ -128,9 +128,8 @@ export function buildReportMatches(report, foundItems = [], userId) {
   return foundItems
     .filter((item) => {
       const itemId = String(item?._id || item?.id || '');
-      const ownerId = String(item?.reportedBy?._id || item?.reportedBy?.id || item?.reportedBy || '');
-      return item?.type === 'found'
-        && item?.status !== 'claimed'
+      const ownerId = String(item?.userId?._id || item?.userId?.id || item?.userId || '');
+      return item?.status !== 'resolved'
         && itemId !== reportId
         && ownerId !== String(userId);
     })
@@ -140,6 +139,10 @@ export function buildReportMatches(report, foundItems = [], userId) {
       return {
         ...item.toObject?.() || item,
         id: String(item?._id || item?.id || ''),
+        lostReportId: String(report?._id || report?.id || ''),
+        foundReportId: String(item?._id || item?.id || ''),
+        finderId: String(item?.userId?._id || item?.userId?.id || item?.userId || ''),
+        type: 'found',
         similarityScore,
         similarityLabel: getMatchLabel(similarityScore),
       };
@@ -153,6 +156,7 @@ export function summarizeClaimOverview(lostReports = [], foundItems = [], userId
   const reports = lostReports.map((report) => ({
     ...report.toObject?.() || report,
     id: String(report?._id || report?.id || ''),
+    type: 'lost',
     matches: buildReportMatches(report, foundItems, userId),
   }));
 

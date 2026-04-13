@@ -3,7 +3,11 @@ import axios from 'axios';
 import FormData from 'form-data';
 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8001';
-const AI_ANALYZE_TIMEOUT_MS = Number(process.env.AI_ANALYZE_TIMEOUT_MS || 60000);
+// Hard cap to keep API work bounded even if someone sets a higher env value.
+const AI_ANALYZE_TIMEOUT_MS = Math.min(
+  Number(process.env.AI_ANALYZE_TIMEOUT_MS || 5000),
+  5000
+);
 
 export const analyzeImage = async (imagePath, description = '') => {
   if (!imagePath || !fs.existsSync(imagePath)) {

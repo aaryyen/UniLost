@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, Calendar, CheckCircle2, Image, MapPin, Upload, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -8,6 +8,8 @@ import { resolveMediaUrl } from '../utils/media';
 const CATEGORIES = ['Electronics', 'ID / Cards', 'Books & Notes', 'Accessories', 'Clothing', 'Keys', 'Wallet / Bag', 'Sports', 'Other'];
 const STEP_LABELS = ['Item', 'Context', 'Review'];
 const STEP_COUNT = STEP_LABELS?.length || 0;
+const MATCH_REVEAL_DELAY_MS = 1200;
+const SUCCESS_REDIRECT_DELAY_MS = 2500;
 
 function formatSimilarityScore(score) {
   const numericScore = Number(score);
@@ -25,6 +27,35 @@ function getConfidenceTone(score) {
   if (score >= 40) return 'medium';
   return 'weak';
 }
+
+function getConfidenceLabel(score) {
+  if (score > 70) return 'High confidence';
+  if (score >= 40) return 'Medium';
+  return 'Low';
+}
+
+const playSuccessChime = () => {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+
+  if (!AudioContextClass) {
+    return;
+  }
+
+  const ctx = new AudioContextClass();
+  const oscillator = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  oscillator.connect(gain);
+  gain.connect(ctx.destination);
+  oscillator.frequency.value = 880;
+  gain.gain.setValueAtTime(0.1, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+  oscillator.start(ctx.currentTime);
+  oscillator.stop(ctx.currentTime + 0.4);
+  oscillator.onended = () => {
+    ctx.close().catch(() => {});
+  };
+};
 
 function getConfig(type) {
   if (type === 'found') {
@@ -60,7 +91,12 @@ export default function ReportFormFlow({ type = 'lost' }) {
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [matchedItems, setMatchedItems] = useState([]);
+  const [showMatches, setShowMatches] = useState(false);
+  const [isAnalyzingMatches, setIsAnalyzingMatches] = useState(false);
+  const [redirectPath, setRedirectPath] = useState(config.redirectPath);
   const fileRef = useRef(null);
+  const matchRevealTimeoutRef = useRef(null);
+  const redirectTimeoutRef = useRef(null);
   const navigate = useNavigate();
   const sortedMatchedItems = useMemo(
     () => [...(matchedItems || [])].sort(
@@ -68,6 +104,29 @@ export default function ReportFormFlow({ type = 'lost' }) {
     ),
     [matchedItems]
   );
+
+  useEffect(() => {
+    if (!done) {
+      return undefined;
+    }
+
+    setIsAnalyzingMatches(true);
+    setShowMatches(false);
+
+    matchRevealTimeoutRef.current = window.setTimeout(() => {
+      setIsAnalyzingMatches(false);
+      setShowMatches(true);
+    }, MATCH_REVEAL_DELAY_MS);
+
+    redirectTimeoutRef.current = window.setTimeout(() => {
+      navigate(redirectPath);
+    }, SUCCESS_REDIRECT_DELAY_MS);
+
+    return () => {
+      window.clearTimeout(matchRevealTimeoutRef.current);
+      window.clearTimeout(redirectTimeoutRef.current);
+    };
+  }, [done, navigate, redirectPath]);
 
   const processFile = (file) => {
     if (!file?.type.startsWith('image/')) return;
@@ -128,24 +187,29 @@ export default function ReportFormFlow({ type = 'lost' }) {
     setLoading(true);
     try {
       let createdItem = null;
+      let createdReport = null;
       let nextMatchedItems = [];
       if (type === 'found') {
         const response = await itemService.reportFoundItem({ ...form, image: image?.file });
         createdItem = response?.item;
+        createdReport = response?.report;
         nextMatchedItems = response?.matchedItems || [];
       } else {
         const response = await itemService.reportLostItem({ ...form, image: image?.file });
         createdItem = response?.item;
+        createdReport = response?.report;
         nextMatchedItems = response?.matchedItems || [];
       }
 
       setMatchedItems(nextMatchedItems || []);
-      setDone(true);
-      const createdItemId = createdItem?._id || createdItem?.id;
-      const nextPath = type === 'lost' && createdItemId
-        ? `${config.redirectPath}?reportId=${createdItemId}`
+      const createdReportId = createdReport?._id || createdReport?.id;
+      const nextPath = type === 'lost' && createdReportId
+        ? `${config.redirectPath}?lostReportId=${createdReportId}`
         : config.redirectPath;
-      setTimeout(() => navigate(nextPath), 1500);
+
+      playSuccessChime();
+      setRedirectPath(nextPath);
+      setDone(true);
     } catch (error) {
       const message = error?.response?.data?.message || error?.message || 'Submission failed';
       setErrors((current) => ({ ...current, api: message }));
@@ -172,59 +236,110 @@ export default function ReportFormFlow({ type = 'lost' }) {
 
           <div className="report-success__matches">
             <div className="report-success__matches-header">
-              <h3>🔥 Possible Matches</h3>
+              <h3>Possible Matches</h3>
             </div>
 
-            {(sortedMatchedItems || []).length === 0 ? (
-              <p className="report-success__empty">No strong matches found yet.</p>
-            ) : (
-              <div className="report-success__match-list">
-                {(sortedMatchedItems || []).map((match, index) => {
-                  const similarityScore = formatSimilarityScore(match?.similarityScore);
-                  const confidenceTone = getConfidenceTone(similarityScore || 0);
-                  const itemId = match?._id || match?.id || `${match?.title || 'match'}-${match?.location || 'item'}`;
-
-                  return (
-                    <div
-                      key={itemId}
-                      className={`report-success__match-card ${index === 0 ? 'report-success__match-card--featured' : ''}`}
+            <AnimatePresence mode="wait">
+              {isAnalyzingMatches ? (
+                <motion.p
+                  key="analyzing"
+                  className="report-success__status"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.24, ease: 'easeOut' }}
+                >
+                  UniLost is analyzing and finding matches...
+                </motion.p>
+              ) : (
+                <motion.div
+                  key="matches"
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.3, ease: 'easeOut' }}
+                >
+                  {(sortedMatchedItems || []).length === 0 || !showMatches ? (
+                    <p className="report-success__empty">
+                      No strong matches found yet. We&apos;ll notify you when something similar is reported.
+                    </p>
+                  ) : (
+                    <motion.div
+                      className="report-success__match-list"
+                      initial="hidden"
+                      animate="visible"
+                      variants={{
+                        hidden: {},
+                        visible: {
+                          transition: {
+                            staggerChildren: 0.08,
+                          },
+                        },
+                      }}
                     >
-                      <div className="report-success__match-main">
-                        <div className="report-success__match-copy">
-                          <strong>{match?.title || match?.category || 'Possible item match'}</strong>
-                          <span className="report-success__match-caption">{match?.ai_caption || 'AI caption unavailable'}</span>
-                          <span className="report-success__match-location">{match?.location || 'Location not provided'}</span>
-                        </div>
+                      {(sortedMatchedItems || []).map((match, index) => {
+                        const similarityScore = formatSimilarityScore(match?.similarityScore);
+                        const confidenceTone = getConfidenceTone(similarityScore || 0);
+                        const confidenceLabel = getConfidenceLabel(similarityScore || 0);
+                        const itemId = match?._id || match?.id || `${match?.title || 'match'}-${match?.location || 'item'}`;
 
-                        {similarityScore !== null && (
-                          <span className={`report-success__match-score report-success__match-score--${confidenceTone}`}>
-                            {similarityScore}% match
-                          </span>
-                        )}
-                      </div>
+                        return (
+                          <motion.div
+                            key={itemId}
+                            className={`report-success__match-card ${index === 0 ? 'report-success__match-card--featured' : ''}`}
+                            variants={{
+                              hidden: { opacity: 0, y: 16 },
+                              visible: { opacity: 1, y: 0 },
+                            }}
+                            transition={{ duration: 0.32, ease: 'easeOut' }}
+                            animate={index === 0 ? { scale: 1.02 } : { scale: 1 }}
+                          >
+                            <div className="report-success__match-main">
+                              <div className="report-success__match-copy">
+                                <div className="report-success__match-title-row">
+                                  <strong>{match?.title || match?.category || 'Possible item match'}</strong>
+                                  {index === 0 && <span className="report-success__best-badge">🔥 Best Match</span>}
+                                </div>
+                                <span className="report-success__match-caption">{match?.ai_caption || 'AI caption unavailable'}</span>
+                                <span className="report-success__match-location">{match?.location || 'Location not provided'}</span>
+                              </div>
 
-                      {(match?.imageUrl || match?.category || match?.type) && (
-                        <div className="report-success__match-meta">
-                          {match?.imageUrl && (
-                            <img
-                              src={resolveMediaUrl(match.imageUrl)}
-                              alt={match?.title || 'Matched item'}
-                              className="report-success__match-image"
-                            />
-                          )}
+                              {similarityScore !== null && (
+                                <div className="report-success__match-metrics">
+                                  <span className={`report-success__confidence-badge report-success__confidence-badge--${confidenceTone}`}>
+                                    {confidenceLabel}
+                                  </span>
+                                  <span className={`report-success__match-score report-success__match-score--${confidenceTone}`}>
+                                    {similarityScore}%
+                                  </span>
+                                </div>
+                              )}
+                            </div>
 
-                          <div className="report-success__match-details">
-                            {match?.category && <span>{match.category}</span>}
-                            {match?.type && <span>{match.type === 'found' ? 'Found item' : 'Lost report'}</span>}
-                            {index === 0 && <span>Top suggestion</span>}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                            {(match?.imageUrl || match?.category || match?.type) && (
+                              <div className="report-success__match-meta">
+                                {match?.imageUrl && (
+                                  <img
+                                    src={resolveMediaUrl(match.imageUrl)}
+                                    alt={match?.title || 'Matched item'}
+                                    className="report-success__match-image"
+                                  />
+                                )}
+
+                                <div className="report-success__match-details">
+                                  {match?.category && <span>{match.category}</span>}
+                                  {match?.type && <span>{match.type === 'found' ? 'Found item' : 'Lost report'}</span>}
+                                </div>
+                              </div>
+                            )}
+                          </motion.div>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </motion.div>
       </div>

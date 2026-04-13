@@ -1,120 +1,342 @@
-import Claim from '../models/Claim.js';
-import Item from '../models/Item.js';
-import { canClaimItemForReport } from '../utils/recoveryLogic.js';
+import mongoose from 'mongoose';
+import Claim, { CUSTODY_TYPES } from '../models/Claim.js';
+import User from '../models/User.js';
+import LostReport from '../models/LostReport.js';
+import FoundReport from '../models/FoundReport.js';
+import { createNotification } from '../utils/createNotification.js';
 
-// ─── POST /api/claims (protected) ────────────────────────────────────────────
+const isValidObjectId = (value) => mongoose.Types.ObjectId.isValid(value);
+
+// ---------- ERROR HELPERS ----------
+const sendValidationError = (res, message, details = []) => {
+  return res.status(400).json({
+    success: false,
+    message,
+    ...(details.length ? { errors: details } : {}),
+  });
+};
+
+const handleControllerError = (res, error) => {
+  if (error.name === 'ValidationError') {
+    const errors = Object.values(error.errors).map((e) => e.message);
+    return sendValidationError(res, 'Validation failed', errors);
+  }
+
+  if (error.code === 11000) {
+    return res.status(409).json({
+      success: false,
+      message: 'A claim already exists for this lost/found report pair',
+    });
+  }
+
+  return res.status(500).json({
+    success: false,
+    message: 'Internal server error',
+  });
+};
+
+const notifySafely = async (task, contextLabel) => {
+  try {
+    await task();
+  } catch (error) {
+    console.error(`[Claim] ${contextLabel}:`, error?.message || error);
+  }
+};
+
+// ---------- VALIDATION ----------
+const validateCreateClaimPayload = (payload) => {
+  const errors = [];
+
+  const requiredFields = ['lostReportId', 'foundReportId', 'finderId', 'proofText'];
+
+  requiredFields.forEach((field) => {
+    if (!payload[field]) errors.push(`${field} is required`);
+  });
+
+  ['lostReportId', 'foundReportId', 'finderId'].forEach((field) => {
+    if (payload[field] && !isValidObjectId(payload[field])) {
+      errors.push(`${field} must be a valid ObjectId`);
+    }
+  });
+
+  if (payload.custodyType && !CUSTODY_TYPES.includes(payload.custodyType)) {
+    errors.push('custodyType must be either finder or admin');
+  }
+
+  if (payload.proofText && typeof payload.proofText !== 'string') {
+    errors.push('proofText must be a string');
+  }
+
+  return errors;
+};
+
+const validateClaimId = (res, id) => {
+  if (!isValidObjectId(id)) {
+    sendValidationError(res, 'Claim id must be a valid ObjectId');
+    return false;
+  }
+  return true;
+};
+
+// ---------- CREATE CLAIM ----------
 export const createClaim = async (req, res) => {
   try {
-    const { itemId, reportId, answers } = req.body;
+    const payload = {
+      lostReportId: req.body.lostReportId,
+      foundReportId: req.body.foundReportId,
+      claimerId: req.user._id, // 🔐 SECURE
+      finderId: req.body.finderId,
+      proofText: req.body.proofText,
+      custodyType: req.body.custodyType || 'finder',
+      status: 'pending',
+    };
 
-    const item = await Item.findById(itemId);
-    if (!item) {
-      return res.status(404).json({ success: false, message: 'Item not found' });
+    const errors = validateCreateClaimPayload(payload);
+    if (errors.length) {
+      return sendValidationError(res, 'Invalid claim data', errors);
     }
 
-    const report = await Item.findById(reportId);
-    if (!report) {
+    // ✅ Verify users exist
+    const users = await User.find({
+      _id: { $in: [payload.claimerId, payload.finderId] },
+    }).select('_id');
+
+    if (users.length !== 2) {
+      return sendValidationError(res, 'Invalid users');
+    }
+
+    // ✅ Verify reports
+    const lostReport = await LostReport.findById(payload.lostReportId);
+    if (!lostReport) {
       return res.status(404).json({ success: false, message: 'Lost report not found' });
     }
 
-    if (!canClaimItemForReport(report, item, req.user._id)) {
+    // 🔐 Ownership check
+    if (String(lostReport.userId) !== String(req.user._id)) {
       return res.status(403).json({
         success: false,
-        message: 'Claims are only allowed when your lost report has a valid match.',
+        message: 'You can only claim your own lost reports',
       });
     }
 
-    const existingClaim = await Claim.findOne({ itemId, userId: req.user._id });
-    if (existingClaim) {
-      return res.status(409).json({
-        success: false,
-        message: 'You have already submitted a claim for this item',
-      });
+    const foundReport = await FoundReport.findById(payload.foundReportId);
+    if (!foundReport) {
+      return res.status(404).json({ success: false, message: 'Found report not found' });
     }
 
-    const claim = await Claim.create({
-      itemId,
-      reportId,
-      userId: req.user._id,
-      collegeId: req.user.collegeId,
-      mobile: req.user.mobile,
-      answers: answers || [],
+    const claim = await Claim.create(payload);
+
+    await notifySafely(
+      () =>
+        createNotification({
+          userId: payload.finderId,
+          type: 'CLAIM_SUBMITTED',
+          message: 'Someone has claimed your found item',
+          relatedId: claim._id,
+        }),
+      'Failed to notify finder for claim submission'
+    );
+
+    await notifySafely(async () => {
+      const admins = await User.find({ role: 'admin' }).select('_id');
+      await Promise.allSettled(
+        admins.map((admin) =>
+          createNotification({
+            userId: admin._id,
+            type: 'CLAIM_SUBMITTED',
+            message: 'New claim submitted',
+            relatedId: claim._id,
+          })
+        )
+      );
+    }, 'Failed to notify admins for claim submission');
+
+    return res.status(201).json({
+      success: true,
+      message: 'Claim created successfully',
+      claim,
     });
-
-    return res.status(201).json({ success: true, message: 'Claim submitted successfully', claim });
   } catch (error) {
-    if (error.name === 'ValidationError') {
-      const messages = Object.values(error.errors).map((e) => e.message);
-      return res.status(400).json({ success: false, message: messages.join(', ') });
-    }
-    return res.status(500).json({ success: false, message: error.message });
+    return handleControllerError(res, error);
   }
 };
 
-export const getMyClaims = async (req, res) => {
+// ---------- UPDATE STATUS ----------
+const updateClaimStatus = async (req, res, status) => {
   try {
-    const claims = await Claim.find({ userId: req.user._id })
-      .sort({ createdAt: -1 })
-      .populate('itemId', 'title type category location date imageUrl status')
-      .populate('reportId', 'title category location date status');
+    if (!validateClaimId(res, req.params.id)) return;
 
-    return res.status(200).json({ success: true, count: claims.length, claims });
-  } catch (error) {
-    return res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-export const getAllClaims = async (req, res) => {
-  try {
-    const { status } = req.query;
-    const filter = {};
-    if (status) filter.status = status;
-
-    const claims = await Claim.find(filter)
-      .sort({ createdAt: -1 })
-      .populate('itemId', 'title type category location date imageUrl')
-      .populate('reportId', 'title category location date')
-      .populate('userId', 'name email collegeId mobile');
-
-    return res.status(200).json({ success: true, count: claims.length, claims });
-  } catch (error) {
-    return res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-// ─── PUT /api/claims/:id/approve (admin only) ─────────────────────────────────
-export const approveClaim = async (req, res) => {
-  try {
     const claim = await Claim.findById(req.params.id);
+
     if (!claim) {
-      return res.status(404).json({ success: false, message: 'Claim not found' });
+      return res.status(404).json({
+        success: false,
+        message: 'Claim not found',
+      });
     }
 
-    claim.status = 'approved';
+    // ✅ STATE TRANSITION CHECK
+    if (!claim.canTransitionTo(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot transition from ${claim.status} to ${status}`,
+      });
+    }
+
+    // 🔐 AUTHORIZATION
+    if (status === 'accepted' || status === 'rejected') {
+      if (req.user.role !== 'admin') {
+        return res.status(403).json({
+          success: false,
+          message: 'Only admin can accept or reject claims',
+        });
+      }
+    }
+
+    if (status === 'completed') {
+      if (String(req.user._id) !== String(claim.claimerId)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Only claimer can complete claim',
+        });
+      }
+    }
+
+    // ✅ APPLY UPDATE
+    claim.status = status;
+    claim.lastActivityAt = new Date();
+
+    if (status === 'completed') {
+      claim.resolvedAt = new Date();
+
+      // ✅ Update reports
+      await LostReport.findByIdAndUpdate(claim.lostReportId, {
+        status: 'resolved',
+      });
+
+      await FoundReport.findByIdAndUpdate(claim.foundReportId, {
+        status: 'resolved',
+      });
+    }
+
     await claim.save();
 
-    // Mark the item as claimed
-    await Item.findByIdAndUpdate(claim.itemId, { status: 'claimed' });
+    if (status === 'accepted') {
+      await notifySafely(
+        () =>
+          createNotification({
+            userId: claim.claimerId,
+            type: 'CLAIM_UPDATE',
+            message: 'Your claim has been accepted',
+            relatedId: claim._id,
+          }),
+        'Failed to notify claimer on accept'
+      );
 
-    return res.status(200).json({ success: true, message: 'Claim approved', claim });
-  } catch (error) {
-    return res.status(500).json({ success: false, message: error.message });
-  }
-};
+      await notifySafely(async () => {
+        if (claim.contactShared === true) {
+          return;
+        }
 
-// ─── PUT /api/claims/:id/reject (admin only) ──────────────────────────────────
-export const rejectClaim = async (req, res) => {
-  try {
-    const claim = await Claim.findById(req.params.id);
-    if (!claim) {
-      return res.status(404).json({ success: false, message: 'Claim not found' });
+        const [claimer, finder] = await Promise.all([
+          User.findById(claim.claimerId).select('mobile'),
+          User.findById(claim.finderId).select('mobile'),
+        ]);
+
+        if (claim.custodyType === 'finder') {
+          const claimerMessage = finder?.mobile
+            ? `Your claim is accepted. Contact finder at: ${finder.mobile}`
+            : 'Your claim is accepted. Contact finder.';
+          const finderMessage = claimer?.mobile
+            ? `Claim accepted. Contact claimer at: ${claimer.mobile}`
+            : 'Claim accepted. Contact claimer.';
+
+          await Promise.allSettled([
+            createNotification({
+              userId: claim.claimerId,
+              type: 'CLAIM_UPDATE',
+              message: claimerMessage,
+              relatedId: claim._id,
+            }),
+            createNotification({
+              userId: claim.finderId,
+              type: 'CLAIM_UPDATE',
+              message: finderMessage,
+              relatedId: claim._id,
+            }),
+          ]);
+        }
+
+        if (claim.custodyType === 'admin') {
+          const admin = await User.findOne({ role: 'admin' }).select('mobile');
+          const claimerMessage = admin?.mobile
+            ? `Your item is available at the lost & found. Contact admin at: ${admin.mobile}`
+            : 'Your item is available at the lost & found. Contact admin.';
+
+          await createNotification({
+            userId: claim.claimerId,
+            type: 'CLAIM_UPDATE',
+            message: claimerMessage,
+            relatedId: claim._id,
+          });
+        }
+
+        claim.contactShared = true;
+        await claim.save();
+      }, 'Failed to complete contact sharing on accept');
     }
 
-    claim.status = 'rejected';
-    await claim.save();
+    if (status === 'rejected') {
+      await notifySafely(
+        () =>
+          createNotification({
+            userId: claim.claimerId,
+            type: 'CLAIM_UPDATE',
+            message: 'Your claim has been rejected',
+            relatedId: claim._id,
+          }),
+        'Failed to notify claimer on reject'
+      );
+    }
 
-    return res.status(200).json({ success: true, message: 'Claim rejected', claim });
+    if (status === 'completed') {
+      await notifySafely(
+        async () => {
+          await Promise.allSettled([
+            createNotification({
+              userId: claim.claimerId,
+              type: 'ITEM_RECEIVED',
+              message: 'Item successfully returned',
+              relatedId: claim._id,
+            }),
+            createNotification({
+              userId: claim.finderId,
+              type: 'ITEM_RECEIVED',
+              message: 'Item successfully returned',
+              relatedId: claim._id,
+            }),
+          ]);
+        },
+        'Failed to notify users on complete'
+      );
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Claim ${status}`,
+      claim,
+    });
   } catch (error) {
-    return res.status(500).json({ success: false, message: error.message });
+    return handleControllerError(res, error);
   }
 };
+
+// ---------- EXPORT ROUTES ----------
+export const acceptClaim = (req, res) =>
+  updateClaimStatus(req, res, 'accepted');
+
+export const rejectClaim = (req, res) =>
+  updateClaimStatus(req, res, 'rejected');
+
+export const completeClaim = (req, res) =>
+  updateClaimStatus(req, res, 'completed');
